@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from chest_history import build_history_list, build_history_detail, purge_collector
+from chest_history import build_history_list, build_history_detail, purge_collector, remove_archived_chests
 from chest_slug import clan_to_slug, public_url
 from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, stale_player_names
 from database import get_db
@@ -1024,7 +1024,7 @@ async def close_season_early(slug: str, user: User = Depends(get_web_user),
         quotas_snapshot=list(collector.quotas or []),
         summary_json=summary,
     ))
-    await db.execute(delete(Chest).where(Chest.collector_id == collector.id, *in_season))
+    await remove_archived_chests(db, collector.id, in_season)
     collector.period_start = None
     collector.period_end = None
     collector.stopped_at = now

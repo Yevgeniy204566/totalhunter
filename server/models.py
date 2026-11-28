@@ -551,6 +551,22 @@ class ChestSeasonHistory(Base):
                                      server_default=func.now())
 
 
+class ChestArchivedKey(Base):
+    """Ключ сундука, ушедшего в архив сезона. Сырые строки удаляются при закрытии, а ключ остаётся, чтобы
+    повторная отправка того же пакета не засчиталась второй раз в новом сезоне."""
+    __tablename__ = "chest_archived_keys"
+    __table_args__ = (
+        Index("ix_chest_archived_keys_collector_collected", "collector_id", "collected_at"),
+    )
+
+    id             = Column(Integer, primary_key=True)
+    collector_id   = Column(Integer, ForeignKey("chest_collectors.id", ondelete="CASCADE"), nullable=False)
+    sender_raw     = Column(String(100), nullable=False)
+    chest_type_raw = Column(String(200), nullable=False)
+    collected_at   = Column(TIMESTAMP(timezone=True), nullable=False)
+    archived_at    = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
 class PlayerAlias(Base):
     """Словарь исправлений OCR для имён игроков, отдельно на каждого сборщика."""
     __tablename__ = "player_aliases"

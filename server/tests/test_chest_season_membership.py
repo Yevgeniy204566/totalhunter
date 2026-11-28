@@ -1,7 +1,7 @@
-"""Время одно и линейное — часы сервера (владелец 2026-11-28, «без других трактовок»): сундук попадает в тот
-учёт, который идёт в момент, когда сервер его получил. Часы ПК бота, пояс и время сбора на выбор сезона не
-влияют. Живой случай ELDORADO: пояс клана UTC+3, часы ПК UTC+2 — отправленные после закрытия сезона 2275
-сундуков получили время раньше начала нового сезона и не показывались нигде."""
+"""Отправленный на сервер сундук не пропадает и не задваивается (владелец 2026-11-28): пока сервер не закрыл
+учёт — он идёт в него, после закрытия — в новый, какие бы часы и пояса ни стояли. Живой случай ELDORADO:
+пояс клана UTC+3, часы ПК UTC+2 — отправленные после закрытия сезона 2275 сундуков получили время раньше начала
+нового сезона и не показывались нигде."""
 import os
 import sys
 from datetime import datetime, timedelta
@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from main import app
 from chest_history import archive_one, run_archive_tick
-from models import Chest, ChestSeasonHistory
+from models import Chest, ChestArchivedKey, ChestSeasonHistory
 from tests.test_chest_stale_players import _setup, _cabinet_names, _names
 
 
@@ -111,13 +111,18 @@ async def test_season_set_by_hand_shows_chests_received_after_its_real_start(db_
 
 
 @pytest.mark.asyncio
-async def test_sent_before_season_start_is_not_in_it_whatever_the_pc_clock_says(db_session):
+async def test_hand_set_season_keeps_chests_never_archived(db_session):
+    # хозяин выставил начало вручную (прошлый учёт не закрывался): отправленное за пару часов до начала, но
+    # собранное после него по часам ПК, остаётся в таблице (случай PHOENIX, 764 сундука)
     _, _, c = await _setup(db_session)
-    start, opened = await _rolled_season(db_session, c)
-    db_session.add(_chest(c, "SentEarlier", start + timedelta(hours=1), opened - timedelta(minutes=1)))
+    now = datetime.utcnow()
+    c.timezone_offset_minutes = -120
+    c.period_start, c.period_end = now - timedelta(hours=1), now + timedelta(days=7)
+    db_session.add(_chest(c, "Kept", now - timedelta(minutes=30), now - timedelta(minutes=30)))
+    c.timezone_offset_minutes = -240   # начало по поясу — позже отправки
     await db_session.commit()
 
-    assert _names(await _public(c)) == set()
+    assert _names(await _public(c)) == {"Kept"}
 
 
 @pytest.mark.asyncio
@@ -184,3 +189,54 @@ async def test_manual_close_takes_every_chest_of_open_season(db_session):
     row = (await db_session.execute(select(ChestSeasonHistory))).scalar_one()
     assert [p["name"] for p in row.summary_json["players"]] == ["Ahead"]
     assert (await db_session.execute(select(Chest))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manual", [False, True])
+async def test_resend_after_season_close_is_not_counted_twice(db_session, manual):
+    user, token, c = await _setup(db_session)
+    user.credits = 100
+    c.timezone_offset_minutes = 0
+    now = datetime.utcnow().replace(microsecond=0)
+    c.period_start, c.period_end = now - timedelta(days=7), now + timedelta(days=7)
+    await db_session.commit()
+    batch = {"hwid": user.hwid, "kingdom": "K1", "clan": "ClanA", "timestamp": now.isoformat(),
+             "items": [{"chest_type": "Epic Arachne", "sender": "P1",
+                        "timestamp": (now - timedelta(hours=2)).isoformat()}]}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post("/api/v1/chests/import", json=batch)).json()["count"] == 1
+        if manual:
+            await client.post(f"/web/dashboard/chests/{c.slug}/close-season",
+                              headers={"Authorization": f"Bearer {token}"})
+        else:
+            await db_session.refresh(c)
+            c.period_end = now - timedelta(seconds=1)
+            for chest in (await db_session.execute(select(Chest))).scalars().all():
+                chest.created_at = now - timedelta(hours=1)
+            await db_session.commit()
+            await archive_one(db_session, c)
+            await db_session.commit()
+
+        again = await client.post("/api/v1/chests/import", json=batch)
+
+    assert again.json()["count"] == 0
+    assert (await db_session.execute(select(Chest))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_archived_keys_are_purged_with_history(db_session):
+    from chest_history import run_retention_tick, purge_collector
+    _, _, c = await _setup(db_session)
+    old = datetime.utcnow() - timedelta(days=100)
+    db_session.add_all([
+        ChestArchivedKey(collector_id=c.id, sender_raw="A", chest_type_raw="T", collected_at=old, archived_at=old),
+        ChestArchivedKey(collector_id=c.id, sender_raw="B", chest_type_raw="T", collected_at=old),
+    ])
+    await db_session.commit()
+
+    await run_retention_tick(db_session)
+    assert (await db_session.execute(select(ChestArchivedKey.sender_raw))).scalars().all() == ["B"]
+
+    await purge_collector(db_session, c.id)
+    await db_session.commit()
+    assert (await db_session.execute(select(ChestArchivedKey))).scalars().all() == []

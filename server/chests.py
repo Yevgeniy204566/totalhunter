@@ -26,7 +26,7 @@ from chest_slug import SITE, clan_to_slug, public_url
 from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, targets_of
 from database import get_db
 from models import (
-    Chest, ChestCollector, ChestTypeAlias, Hunt,
+    Chest, ChestArchivedKey, ChestCollector, ChestTypeAlias, Hunt,
     PlayerAlias, PlayerProfile, Transaction, User,
 )
 
@@ -132,16 +132,19 @@ async def _load_existing_keys(collector_id: int, db: AsyncSession, lo=None, hi=N
     """Ключи уже сохранённых сундуков клана. С lo/hi читает только этот интервал (основной путь импорта);
     без них — весь реестр (путь повтора после IntegrityError). Три колонки без ORM-объектов:
     у крупного клана реестр — тысячи строк."""
-    query = select(Chest.sender_raw, Chest.chest_type_raw, Chest.collected_at).where(
-        Chest.collector_id == collector_id)
-    if lo is not None:
-        query = query.where(Chest.collected_at >= _as_utc(lo))
-    if hi is not None:
-        query = query.where(Chest.collected_at <= _as_utc(hi))
-    return {
-        (sender, chest_type, _normalize_ts(collected_at))
-        for sender, chest_type, collected_at in (await db.execute(query)).all()
-    }
+    keys = set()
+    for model in (Chest, ChestArchivedKey):   # живые сундуки и ушедшие в архив — повтор не засчитывается
+        query = select(model.sender_raw, model.chest_type_raw, model.collected_at).where(
+            model.collector_id == collector_id)
+        if lo is not None:
+            query = query.where(model.collected_at >= _as_utc(lo))
+        if hi is not None:
+            query = query.where(model.collected_at <= _as_utc(hi))
+        keys.update(
+            (sender, chest_type, _normalize_ts(collected_at))
+            for sender, chest_type, collected_at in (await db.execute(query)).all()
+        )
+    return keys
 
 
 def _dedupe(items, existing_keys):

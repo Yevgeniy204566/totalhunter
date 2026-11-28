@@ -23,14 +23,14 @@ from error_alerts import supervised_loop
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, targets_of
 from database import AsyncSessionLocal
 from models import (
     AncientCalculation, AncientEditor, AncientInviteCode, AncientNameMapping,
-    AncientRoster, Chest, ChestCollector, ChestConfiguration, ChestManager,
+    AncientRoster, Chest, ChestArchivedKey, ChestCollector, ChestConfiguration, ChestManager,
     ChestSeasonHistory, ChestTypeAlias, ClanRosterEntry, PlayerAlias, PlayerProfile,
 )
 
@@ -113,6 +113,17 @@ def is_due(collector: ChestCollector) -> bool:
     return _clan_now(collector.timezone_offset_minutes) >= _strip_tz(collector.period_end)
 
 
+async def remove_archived_chests(db: AsyncSession, collector_id: int, in_season: list) -> None:
+    """Убирает сырые строки закрытого сезона, оставляя их ключи — защита от двойного счёта при повторной отправке."""
+    where = (Chest.collector_id == collector_id, *in_season)
+    await db.execute(insert(ChestArchivedKey).from_select(
+        ["collector_id", "sender_raw", "chest_type_raw", "collected_at"],
+        select(Chest.collector_id, Chest.sender_raw, Chest.chest_type_raw, Chest.collected_at).where(*where),
+    ))
+    # без пересчёта объектов в памяти: сравнение дат в Python ломается на смеси naive/aware
+    await db.execute(delete(Chest).where(*where).execution_options(synchronize_session=False))
+
+
 async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
     period_start = collector.period_start
     period_end = collector.period_end
@@ -142,7 +153,7 @@ async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
         summary_json=summary,
         closed_at=boundary,   # отсюда начинается следующий сезон — без щели и без двойного счёта
     ))
-    await db.execute(delete(Chest).where(Chest.collector_id == collector.id, *in_season))
+    await remove_archived_chests(db, collector.id, in_season)
     collector.period_start = period_end
     collector.period_end = period_end + duration
 
@@ -182,6 +193,7 @@ async def run_retention_tick(db: AsyncSession) -> int:
     result = await db.execute(
         delete(ChestSeasonHistory).where(ChestSeasonHistory.closed_at < cutoff)
     )
+    await db.execute(delete(ChestArchivedKey).where(ChestArchivedKey.archived_at < cutoff))
     await db.commit()
     return result.rowcount or 0
 
@@ -189,7 +201,7 @@ async def run_retention_tick(db: AsyncSession) -> int:
 # Все таблицы с collector_id. Один список на ручное удаление и автоудаление: clan_roster на проде
 # без ON DELETE CASCADE, и его пропуск в одной из копий списка ронял удаление клана навсегда.
 _COLLECTOR_CHILD_MODELS = (
-    Chest, ChestTypeAlias, ChestConfiguration, PlayerAlias, ClanRosterEntry, PlayerProfile,
+    Chest, ChestArchivedKey, ChestTypeAlias, ChestConfiguration, PlayerAlias, ClanRosterEntry, PlayerProfile,
     ChestSeasonHistory, AncientRoster, AncientCalculation, AncientNameMapping, AncientEditor,
     AncientInviteCode, ChestManager,
 )
