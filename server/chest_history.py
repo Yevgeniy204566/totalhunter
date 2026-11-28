@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, targets_of
+from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, report_bounds, season_conditions, targets_of
 from database import AsyncSessionLocal
 from models import (
     AncientCalculation, AncientEditor, AncientInviteCode, AncientNameMapping,
@@ -37,6 +37,7 @@ from models import (
 ARCHIVE_MAX_SLEEP_SEC        = 3600   # предохранитель: будильник перечитывает БД не реже раза в час
 ARCHIVE_ALARM_MARGIN_SEC     = 2      # будим чуть ПОСЛЕ конца сезона, чтобы is_due точно был True
 MAX_CATCHUP_PERIODS          = 60     # предохранитель от бесконечного цикла догона просроченных периодов
+LATE_START_WINDOW            = timedelta(days=1)   # позже этого после начала отчёта прошлое не архивируется
 RETENTION_DAYS               = 90     # 3 месяца хранения истории
 RETENTION_TICK_SEC           = 86400  # раз в сутки
 INACTIVE_COLLECTOR_DAYS      = 90     # клан удаляется через 90 дней без заливок сундуков
@@ -70,14 +71,18 @@ async def seconds_until_next_close(db: AsyncSession) -> float:
     Один лёгкий SELECT на пробуждение; конец сезона — буквальные цифры времени клана, поэтому
     момент в UTC = period_end − timezone_offset (так же, как в is_due)."""
     rows = (await db.execute(
-        select(ChestCollector.period_end, ChestCollector.timezone_offset_minutes)
+        select(ChestCollector.period_start, ChestCollector.period_end, ChestCollector.timezone_offset_minutes)
         .where(ChestCollector.period_end.is_not(None), ChestCollector.period_start.is_not(None))
     )).all()
     now = datetime.utcnow()
     best = float(ARCHIVE_MAX_SLEEP_SEC)
-    for period_end, tz_offset in rows:
-        due_utc = _strip_tz(period_end) - timedelta(minutes=tz_offset or 0)
+    for period_start, period_end, tz_offset in rows:
+        offset = timedelta(minutes=tz_offset or 0)
+        due_utc = _strip_tz(period_end) - offset
         best = min(best, (due_utc - now).total_seconds() + ARCHIVE_ALARM_MARGIN_SEC)
+        starts_utc = _strip_tz(period_start) - offset
+        if starts_utc > now:   # начало отчёта тоже событие: полученное до него уходит в свой период
+            best = min(best, (starts_utc - now).total_seconds() + ARCHIVE_ALARM_MARGIN_SEC)
     return max(best, 1.0)
 
 
@@ -124,17 +129,10 @@ async def remove_archived_chests(db: AsyncSession, collector_id: int, in_season:
     await db.execute(delete(Chest).where(*where).execution_options(synchronize_session=False))
 
 
-async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
-    period_start = collector.period_start
-    period_end = collector.period_end
-    duration = period_end - period_start
-    # Конец сезона по часам сервера: полученное до него — в этот архив, после — в следующий сезон
-    # (в том числе при догоне просроченных периодов после простоя).
-    boundary = _strip_tz(period_end) - timedelta(minutes=collector.timezone_offset_minutes or 0)
-    boundary = min(boundary, datetime.utcnow()).replace(tzinfo=timezone.utc)
-    in_season = await season_conditions(db, collector, until=boundary)
-
-    rows = await query_summary_rows(db, collector, until=boundary)
+async def _store_season(db: AsyncSession, collector: ChestCollector, period_start, period_end,
+                        in_season: list, closed_at) -> None:
+    """Снимок итогов в историю и уборка вошедших в него сундуков."""
+    rows = await query_summary_rows(db, collector, conditions=in_season)
     summary = pivot_summary(
         collector.kingdom, collector.clan, rows,
         leader_name=collector.leader_canonical_name,
@@ -151,24 +149,67 @@ async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
         target_chests_snapshot=collector.target_chests,
         quotas_snapshot=list(collector.quotas or []),
         summary_json=summary,
-        closed_at=boundary,   # отсюда начинается следующий сезон — без щели и без двойного счёта
+        closed_at=closed_at,   # отсюда начинается следующий учёт — без щели и без двойного счёта
     ))
     await remove_archived_chests(db, collector.id, in_season)
+
+
+async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
+    period_start = collector.period_start
+    period_end = collector.period_end
+    duration = period_end - period_start
+    # Конец сезона по часам сервера: полученное до него — в этот архив, после — в следующий сезон
+    # (в том числе при догоне просроченных периодов после простоя).
+    boundary = _strip_tz(period_end) - timedelta(minutes=collector.timezone_offset_minutes or 0)
+    boundary = min(boundary, datetime.utcnow()).replace(tzinfo=timezone.utc)
+    in_season = await season_conditions(db, collector, until=boundary)
+    await _store_season(db, collector, period_start, period_end, in_season, boundary)
     collector.period_start = period_end
     collector.period_end = period_end + duration
+
+
+async def archive_before_start(db: AsyncSession, collector: ChestCollector) -> bool:
+    """Начался отчёт, выставленный вручную: всё полученное сервером до его начала остаётся в своём периоде —
+    уходит в историю отдельной записью. Только вблизи самого начала: давно идущие сезоны не перекраиваются."""
+    if collector.period_start is None or collector.period_end is None:
+        return False
+    opened, auto, last_closed = await report_bounds(db, collector)
+    if auto or not (opened <= datetime.now(timezone.utc) < opened + LATE_START_WINDOW):
+        return False
+    before = [Chest.created_at < opened]
+    if last_closed is not None:
+        before.append(Chest.created_at >= last_closed)
+    first = (await db.execute(
+        select(func.min(Chest.created_at)).where(Chest.collector_id == collector.id, *before)
+    )).scalar_one_or_none()
+    if first is None:
+        return False
+    first_in_clan_time = first + timedelta(minutes=collector.timezone_offset_minutes or 0)
+    await _store_season(db, collector, first_in_clan_time, collector.period_start, before, opened)
+    return True
 
 
 async def run_archive_tick(db: AsyncSession) -> int:
     """Проходит по всем коллекторам с заданным period_end, архивирует просроченные.
     Возвращает количество заархивированных сезонов."""
-    collectors = (await db.execute(
-        select(ChestCollector).where(ChestCollector.period_end.is_not(None))
+    collector_ids = (await db.execute(
+        select(ChestCollector.id).where(ChestCollector.period_end.is_not(None))
     )).scalars().all()
     archived = 0
-    for collector in collectors:
-        if not is_due(collector):
+    for collector_id in collector_ids:
+        try:
+            # читаем каждый клан заново: откат после сбоя обесценивает уже загруженные объекты
+            collector = await db.get(ChestCollector, collector_id, populate_existing=True)
+            moved = await archive_before_start(db, collector)
+            await db.commit()   # и закрывает транзакцию чтения: откат ниже не трогает чужие объекты
+            archived += int(moved)
+        except Exception:
+            await db.rollback()
+            logger.exception("chest_history: archive_before_start failed for collector_id=%s", collector_id)
             continue
         try:
+            if not is_due(collector):
+                continue
             # Догон: если просрочено несколько периодов (простой сервера), закрываем все, чтобы новый сезон
             # встал в будущее с той же длительностью.
             for _ in range(MAX_CATCHUP_PERIODS):
@@ -183,7 +224,7 @@ async def run_archive_tick(db: AsyncSession) -> int:
             await db.rollback()
             logger.exception(
                 "chest_history: archive_one failed for collector_id=%s, skipping",
-                collector.id,
+                collector_id,
             )
     return archived
 

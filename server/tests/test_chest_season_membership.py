@@ -240,3 +240,71 @@ async def test_archived_keys_are_purged_with_history(db_session):
     await purge_collector(db_session, c.id)
     await db_session.commit()
     assert (await db_session.execute(select(ChestArchivedKey))).scalars().all() == []
+
+
+# «Отчёт начинается 1 января»: выложенное в декабре сразу видно и остаётся в декабре, январское — в январе.
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tz", [-720, 0, 1020])
+async def test_sent_before_report_starts_is_shown_at_once(db_session, tz):
+    _, _, c = await _setup(db_session)
+    now = datetime.utcnow()
+    c.timezone_offset_minutes = tz
+    c.period_start = now + timedelta(minutes=tz) + timedelta(days=3)   # начнётся через 3 дня в любом поясе
+    c.period_end = c.period_start + timedelta(days=7)
+    db_session.add(_chest(c, "December", now - timedelta(hours=20), now))
+    await db_session.commit()
+
+    assert _names(await _public(c)) == {"December"}
+
+
+@pytest.mark.asyncio
+async def test_when_report_starts_earlier_uploads_stay_in_their_own_period(db_session):
+    _, _, c = await _setup(db_session)
+    now = datetime.utcnow()
+    c.timezone_offset_minutes = 180
+    starts = now - timedelta(minutes=1)   # январь начался минуту назад
+    c.period_start = starts + timedelta(minutes=180)
+    c.period_end = c.period_start + timedelta(days=7)
+    db_session.add_all([
+        _chest(c, "December", now - timedelta(days=2), now - timedelta(days=2)),
+        _chest(c, "PcAhead", c.period_start + timedelta(hours=1), starts - timedelta(minutes=5)),
+        _chest(c, "January", now - timedelta(days=1), now),
+    ])
+    await db_session.commit()
+
+    assert await run_archive_tick(db_session) == 1
+    assert await run_archive_tick(db_session) == 0   # повторный тик ничего не добавляет
+
+    row = (await db_session.execute(select(ChestSeasonHistory))).scalar_one()
+    assert {p["name"] for p in row.summary_json["players"]} == {"December", "PcAhead"}
+    await db_session.refresh(c)
+    assert row.period_end == c.period_start
+    assert _names(await _public(c)) == {"January"}
+
+
+@pytest.mark.asyncio
+async def test_report_started_long_ago_is_left_untouched(db_session):
+    # уже идущие сезоны, выставленные вручную, задним числом не перекраиваются
+    _, _, c = await _setup(db_session)
+    now = datetime.utcnow()
+    c.timezone_offset_minutes = 0
+    c.period_start, c.period_end = now - timedelta(days=4), now + timedelta(days=4)
+    db_session.add(_chest(c, "Old", now - timedelta(days=10), now - timedelta(days=10)))
+    await db_session.commit()
+
+    assert await run_archive_tick(db_session) == 0
+    assert (await db_session.execute(select(Chest.sender_raw))).scalars().all() == ["Old"]
+
+
+@pytest.mark.asyncio
+async def test_alarm_wakes_at_report_start(db_session):
+    from chest_history import seconds_until_next_close
+    _, _, c = await _setup(db_session)
+    now = datetime.utcnow()
+    c.timezone_offset_minutes = 180
+    c.period_start = now + timedelta(minutes=180, seconds=600)
+    c.period_end = c.period_start + timedelta(days=7)
+    await db_session.commit()
+
+    assert 590 <= await seconds_until_next_close(db_session) <= 610

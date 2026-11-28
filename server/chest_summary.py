@@ -9,7 +9,7 @@ chest_history.py needs this module's summary-building logic.
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Integer, and_, cast, func, or_, select
+from sqlalchemy import Integer, and_, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import (
@@ -125,26 +125,41 @@ def _aware(d: datetime) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
-async def season_conditions(db: AsyncSession, collector: ChestCollector, *, until=None) -> list:
-    """Условия WHERE «сундук принадлежит открытому сезону» — одни для таблиц, кабинета и архива.
+async def report_bounds(db: AsyncSession, collector: ChestCollector):
+    """(opened, auto, last_closed) для сезона с заданным началом. opened — начало по часам сервера; auto — сезон
+    начат ровно там, где сервер закончил прошлый; last_closed — когда сервер последний раз закрыл учёт."""
+    start = collector.period_start
+    last_closed, same_end = (await db.execute(
+        select(func.max(ChestSeasonHistory.closed_at),
+               func.max(case((ChestSeasonHistory.period_end == start, ChestSeasonHistory.closed_at))))
+        .where(ChestSeasonHistory.collector_id == collector.id)
+    )).one()
+    auto = same_end is not None
+    if auto:
+        opened = same_end if isinstance(same_end, datetime) else datetime.fromisoformat(same_end)
+    else:   # сезон выставлен вручную: переводим его начало из пояса клана в UTC
+        opened = start - timedelta(minutes=collector.timezone_offset_minutes or 0)
+    return _aware(opened), auto, (_aware(last_closed) if last_closed else None)
 
-    Пока сервер не закрыл учёт, всё полученное идёт в него, после закрытия — в новый (владелец 2026-11-28:
-    отправленный сундук не пропадает). Часы ПК бота (collected_at) расходятся с поясом клана, поэтому
-    засчитывается и всё, что сервер ПОЛУЧИЛ после открытия сезона (created_at), и собранное не раньше начала
-    (сезон, выставленный вручную без закрытия прошлого). Верхней границы у открытого сезона нет; until —
-    конец сезона по часам сервера, нужен только при архивации."""
+
+async def season_conditions(db: AsyncSession, collector: ChestCollector, *, until=None) -> list:
+    """Условия WHERE «сундук принадлежит открытому учёту» — одни для таблиц, кабинета и архива.
+
+    Время линейное (владелец 2026-11-28): когда выложил, тогда и появилось. Пока сервер не закрыл учёт, всё
+    полученное идёт в него. Часы ПК бота (collected_at) расходятся с поясом клана, поэтому засчитывается и всё,
+    что сервер ПОЛУЧИЛ после открытия сезона (created_at), и собранное не раньше начала (сезон, выставленный
+    вручную без закрытия прошлого). Начало отчёта ещё впереди — показывается всё полученное после прошлого
+    закрытия; в момент начала это уходит в архив (chest_history.archive_before_start). until — конец сезона по
+    часам сервера, нужен только при архивации."""
     conditions = []
     start = collector.period_start
     if start is not None:
-        # автоматически открытый сезон начинается ровно там, где сервер закончил прошлый
-        opened = (await db.execute(
-            select(func.max(ChestSeasonHistory.closed_at)).where(
-                ChestSeasonHistory.collector_id == collector.id,
-                ChestSeasonHistory.period_end == start)
-        )).scalar_one_or_none()
-        if opened is None:   # сезон выставлен вручную: переводим его начало из пояса клана в UTC
-            opened = start - timedelta(minutes=collector.timezone_offset_minutes or 0)
-        conditions.append(or_(Chest.collected_at >= start, Chest.created_at >= _aware(opened)))
+        opened, _, last_closed = await report_bounds(db, collector)
+        if opened > datetime.now(timezone.utc):
+            if last_closed is not None:
+                conditions.append(Chest.created_at >= last_closed)
+        else:
+            conditions.append(or_(Chest.collected_at >= start, Chest.created_at >= opened))
     if until is not None:
         conditions.append(Chest.created_at < _aware(until))
     return conditions
@@ -197,7 +212,7 @@ async def stale_player_names(db: AsyncSession, collector: ChestCollector,
 
 
 async def query_summary_rows(db: AsyncSession, collector: ChestCollector, *,
-                             until=None, hide_stale: bool = False):
+                             until=None, conditions=None, hide_stale: bool = False):
     sender_expr = func.coalesce(PlayerAlias.canonical_name, Chest.sender_raw)
     chest_type_expr = func.coalesce(ChestTypeAlias.catalog_id, Chest.chest_type_raw)
     display_expr = func.coalesce(ChestConfiguration.custom_name,
@@ -232,7 +247,9 @@ async def query_summary_rows(db: AsyncSession, collector: ChestCollector, *,
         )
         .where(Chest.collector_id == collector.id)
     )
-    rows_query = rows_query.where(*await season_conditions(db, collector, until=until))
+    if conditions is None:
+        conditions = await season_conditions(db, collector, until=until)
+    rows_query = rows_query.where(*conditions)
 
     rows_query = rows_query.group_by(sender_expr, chest_type_expr, display_expr)
     rows = (await db.execute(rows_query)).all()
