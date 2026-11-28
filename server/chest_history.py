@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, targets_of
+from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, targets_of
 from database import AsyncSessionLocal
 from models import (
     AncientCalculation, AncientEditor, AncientInviteCode, AncientNameMapping,
@@ -37,6 +37,7 @@ from models import (
 ARCHIVE_MAX_SLEEP_SEC        = 3600   # предохранитель: будильник перечитывает БД не реже раза в час
 ARCHIVE_ALARM_MARGIN_SEC     = 2      # будим чуть ПОСЛЕ конца сезона, чтобы is_due точно был True
 MAX_CATCHUP_PERIODS          = 60     # предохранитель от бесконечного цикла догона просроченных периодов
+LATE_CLOSE_AFTER             = timedelta(days=1)   # закрытие позже этого — простой сервера, а не расхождение поясов
 RETENTION_DAYS               = 90     # 3 месяца хранения истории
 RETENTION_TICK_SEC           = 86400  # раз в сутки
 INACTIVE_COLLECTOR_DAYS      = 90     # клан удаляется через 90 дней без заливок сундуков
@@ -116,8 +117,14 @@ def is_due(collector: ChestCollector) -> bool:
 async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
     period_start = collector.period_start
     period_end = collector.period_end
+    duration = period_end - period_start
+    # Закрытие вовремя забирает всё, что есть в открытом сезоне (часы ПК бота могут спешить). Закрытие с
+    # опозданием (простой сервера) — только до конца периода: остальное принадлежит следующим.
+    closed_late = _clan_now(collector.timezone_offset_minutes) - _strip_tz(period_end) > LATE_CLOSE_AFTER
+    until = period_end if closed_late else None
+    in_season = await season_conditions(db, collector, until=until)
 
-    rows = await query_summary_rows(db, collector, period_start, period_end)
+    rows = await query_summary_rows(db, collector, until=until)
     summary = pivot_summary(
         collector.kingdom, collector.clan, rows,
         leader_name=collector.leader_canonical_name,
@@ -135,14 +142,7 @@ async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
         quotas_snapshot=list(collector.quotas or []),
         summary_json=summary,
     ))
-    await db.execute(
-        delete(Chest).where(
-            Chest.collector_id == collector.id,
-            Chest.collected_at >= period_start,
-            Chest.collected_at <= period_end,
-        )
-    )
-    duration = period_end - period_start
+    await db.execute(delete(Chest).where(Chest.collector_id == collector.id, *in_season))
     collector.period_start = period_end
     collector.period_end = period_end + duration
 

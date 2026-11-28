@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from chest_history import build_history_list, build_history_detail
 from chest_slug import SITE, clan_to_slug, public_url
-from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, targets_of
+from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, targets_of
 from database import get_db
 from models import (
     Chest, ChestCollector, ChestTypeAlias, Hunt,
@@ -276,14 +276,10 @@ async def get_chest_summary(slug: str, neutral: bool = False, db: AsyncSession =
     if not collector:
         raise HTTPException(status_code=404, detail="Collector not found")
 
-    rows = await query_summary_rows(db, collector, collector.period_start, collector.period_end, hide_stale=True)
+    rows = await query_summary_rows(db, collector, hide_stale=True)
 
     updated_at_query = select(func.max(Chest.collected_at)).where(
-        Chest.collector_id == collector.id)
-    if collector.period_start is not None:
-        updated_at_query = updated_at_query.where(Chest.collected_at >= collector.period_start)
-    if collector.period_end is not None:
-        updated_at_query = updated_at_query.where(Chest.collected_at <= collector.period_end)
+        Chest.collector_id == collector.id, *await season_conditions(db, collector))
     updated_at = (await db.execute(updated_at_query)).scalar_one_or_none()
 
     result = pivot_summary(
@@ -402,14 +398,10 @@ async def get_chest_by_kingdom_slug(kingdom: str, custom_slug: str, neutral: boo
     if not collector:
         raise HTTPException(status_code=404, detail="Collector not found")
 
-    rows = await query_summary_rows(db, collector, collector.period_start, collector.period_end, hide_stale=True)
+    rows = await query_summary_rows(db, collector, hide_stale=True)
 
     updated_at_query = select(func.max(Chest.collected_at)).where(
-        Chest.collector_id == collector.id)
-    if collector.period_start is not None:
-        updated_at_query = updated_at_query.where(Chest.collected_at >= collector.period_start)
-    if collector.period_end is not None:
-        updated_at_query = updated_at_query.where(Chest.collected_at <= collector.period_end)
+        Chest.collector_id == collector.id, *await season_conditions(db, collector))
     updated_at = (await db.execute(updated_at_query)).scalar_one_or_none()
 
     result = pivot_summary(

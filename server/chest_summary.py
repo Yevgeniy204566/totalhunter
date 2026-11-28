@@ -9,10 +9,13 @@ chest_history.py needs this module's summary-building logic.
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Integer, and_, cast, func, select
+from sqlalchemy import Integer, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import Chest, ChestConfiguration, ChestCollector, ChestLocalization, ChestTypeAlias, PlayerAlias
+from models import (
+    Chest, ChestConfiguration, ChestCollector, ChestLocalization, ChestSeasonHistory, ChestTypeAlias,
+    PlayerAlias,
+)
 
 
 def pivot_summary(kingdom: str, clan: str, rows, *,
@@ -117,6 +120,36 @@ def pivot_summary(kingdom: str, clan: str, rows, *,
     }
 
 
+def _aware(d: datetime) -> datetime:
+    """naive — это UTC (тестовая SQLite); боевой PostgreSQL отдаёт aware."""
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+async def season_conditions(db: AsyncSession, collector: ChestCollector, *, until=None) -> list:
+    """Условия WHERE «сундук принадлежит открытому сезону» — одни для таблиц, кабинета и архива.
+
+    collected_at — часы ПК бота, границы сезона — цифры пояса клана; они расходятся (перевод часов,
+    руководитель из другого пояса), а отправка бывает позже закрытия сезона. Поэтому кроме времени сбора
+    засчитывается всё, что сервер ПОЛУЧИЛ после открытия сезона (владелец 2026-11-28: отправленный сундук
+    обязан появиться). Верхней границы нет: сезон открыт, пока сервер его не закрыл; until нужен только
+    догону нескольких просроченных периодов."""
+    conditions = []
+    start = collector.period_start
+    if start is not None:
+        # автоматически открытый сезон: момент открытия известен точно и не зависит от правок пояса
+        opened = (await db.execute(
+            select(func.max(ChestSeasonHistory.closed_at)).where(
+                ChestSeasonHistory.collector_id == collector.id,
+                ChestSeasonHistory.period_end == start)
+        )).scalar_one_or_none()
+        if opened is None:   # сезон выставлен вручную: переводим его начало в настоящий UTC
+            opened = start - timedelta(minutes=collector.timezone_offset_minutes or 0)
+        conditions.append(or_(Chest.collected_at >= start, Chest.created_at >= _aware(opened)))
+    if until is not None:
+        conditions.append(Chest.collected_at <= until)
+    return conditions
+
+
 STALE_PLAYER_DAYS = 7
 
 
@@ -138,8 +171,6 @@ async def stale_player_names(db: AsyncSession, collector: ChestCollector,
         .where(Chest.collector_id == collector.id)
         .group_by(sender_expr)
     )).all()
-    def _aware(d):   # тестовая БД отдаёт naive, боевой PostgreSQL — aware
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
     lasts = {name: _aware(last) for name, last in rows if last is not None}
     if not lasts:
         return set()
@@ -147,9 +178,17 @@ async def stale_player_names(db: AsyncSession, collector: ChestCollector,
     # не заливал, таблица не пустеет — скрываются только отставшие от самых свежих игроков.
     reference = min(max(lasts.values()), datetime.now(timezone.utc))
     cutoff = reference - timedelta(days=days)
-    if collector.period_start is not None:
-        cutoff = max(cutoff, _aware(collector.period_start))
     stale = {name for name, last in lasts.items() if last < cutoff}
+    if collector.period_start is not None:   # в таблице сезона только его сундуки — как и в списке кабинета
+        in_season = set((await db.execute(
+            select(sender_expr)
+            .select_from(Chest)
+            .outerjoin(PlayerAlias, and_(PlayerAlias.collector_id == Chest.collector_id,
+                                         PlayerAlias.raw_name == Chest.sender_raw))
+            .where(Chest.collector_id == collector.id, *await season_conditions(db, collector))
+            .distinct()
+        )).scalars().all())
+        stale |= set(lasts) - in_season
     alias_names = (await db.execute(
         select(PlayerAlias.canonical_name).where(PlayerAlias.collector_id == collector.id).distinct()
     )).scalars().all()
@@ -157,8 +196,8 @@ async def stale_player_names(db: AsyncSession, collector: ChestCollector,
     return stale
 
 
-async def query_summary_rows(db: AsyncSession, collector: ChestCollector,
-                             period_start, period_end, *, hide_stale: bool = False):
+async def query_summary_rows(db: AsyncSession, collector: ChestCollector, *,
+                             until=None, hide_stale: bool = False):
     sender_expr = func.coalesce(PlayerAlias.canonical_name, Chest.sender_raw)
     chest_type_expr = func.coalesce(ChestTypeAlias.catalog_id, Chest.chest_type_raw)
     display_expr = func.coalesce(ChestConfiguration.custom_name,
@@ -193,10 +232,7 @@ async def query_summary_rows(db: AsyncSession, collector: ChestCollector,
         )
         .where(Chest.collector_id == collector.id)
     )
-    if period_start is not None:
-        rows_query = rows_query.where(Chest.collected_at >= period_start)
-    if period_end is not None:
-        rows_query = rows_query.where(Chest.collected_at <= period_end)
+    rows_query = rows_query.where(*await season_conditions(db, collector, until=until))
 
     rows_query = rows_query.group_by(sender_expr, chest_type_expr, display_expr)
     rows = (await db.execute(rows_query)).all()

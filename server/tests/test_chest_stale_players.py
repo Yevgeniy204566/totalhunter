@@ -216,7 +216,9 @@ async def test_cabinet_matches_public_table_when_season_started_recently(db_sess
     # сундук игрока за 2 дня до начала сезона: в таблице сезона его нет, значит и в списке кабинета нет
     _, token, c = await _setup(db_session)
     c.period_start = datetime.now(timezone.utc) - timedelta(days=1)
-    db_session.add_all([_chest(c, "InSeason", 0.2), _chest(c, "BeforeSeason", 2)])
+    before = _chest(c, "BeforeSeason", 2)
+    before.created_at = before.collected_at   # и получен сервером до начала сезона
+    db_session.add_all([_chest(c, "InSeason", 0.2), before])
     await db_session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert await _cabinet_names(client, token) == {"InSeason"}

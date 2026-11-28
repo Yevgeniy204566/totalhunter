@@ -925,7 +925,7 @@ async def test_summary_updated_at_is_none_for_collector_with_zero_chests(db_sess
 
 
 @pytest.mark.asyncio
-async def test_summary_filters_chests_by_period_inclusive_both_ends(db_session):
+async def test_summary_season_starts_inclusive_and_has_no_upper_bound_while_open(db_session):
     from models import ChestConfiguration
 
     user = await _create_user(db_session, "perioduser000a")
@@ -951,15 +951,17 @@ async def test_summary_filters_chests_by_period_inclusive_both_ends(db_session):
         collector.period_end = datetime.fromisoformat("2026-07-05T00:00:00")
         db_session.add(ChestConfiguration(collector_id=collector.id, catalog_id="Common",
                                           points=0, is_in_pattern=True))
+        for chest in (await db_session.execute(select(Chest))).scalars().all():
+            chest.created_at = chest.collected_at   # получены сервером сразу после сбора
         await db_session.commit()
 
         resp = await client.get(f"/api/v1/chests/summary/{slug}")
     assert resp.status_code == 200
     body = resp.json()
-    # In range (inclusive both ends): 06-21T00:00:00, 06-30T12:00:00, 07-05T00:00:00 = 3
-    # Excluded: 06-20T23:59:59 (before start), 07-05T00:00:01 (after end)
-    assert body["players"][0]["total"] == 3
-    assert body["updated_at"] == "2026-07-05T00:00:00"
+    # Всё с 06-21T00:00:00 включительно; 06-20T23:59:59 получен до начала — не входит. Конца у открытого
+    # сезона нет: он открыт, пока сервер его не закрыл (владелец 2026-11-28).
+    assert body["players"][0]["total"] == 4
+    assert body["updated_at"] == "2026-07-05T00:00:01"
 
 
 @pytest.mark.asyncio

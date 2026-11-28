@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from chest_history import build_history_list, build_history_detail, purge_collector
 from chest_slug import clan_to_slug, public_url
-from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, stale_player_names
+from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, stale_player_names
 from database import get_db
 from models import (
     Chest, ChestCatalogReference, ChestCollector, ChestConfiguration, ChestLocalization,
@@ -1005,7 +1005,8 @@ async def close_season_early(slug: str, user: User = Depends(get_web_user),
         raise HTTPException(status_code=400, detail="No active season")
 
     now = datetime.utcnow()
-    rows = await query_summary_rows(db, collector, collector.period_start, now)
+    in_season = await season_conditions(db, collector)
+    rows = await query_summary_rows(db, collector)
     summary = pivot_summary(
         collector.kingdom, collector.clan, rows,
         leader_name=collector.leader_canonical_name,
@@ -1023,13 +1024,7 @@ async def close_season_early(slug: str, user: User = Depends(get_web_user),
         quotas_snapshot=list(collector.quotas or []),
         summary_json=summary,
     ))
-    await db.execute(
-        delete(Chest).where(
-            Chest.collector_id == collector.id,
-            Chest.collected_at >= collector.period_start,
-            Chest.collected_at <= now,
-        )
-    )
+    await db.execute(delete(Chest).where(Chest.collector_id == collector.id, *in_season))
     collector.period_start = None
     collector.period_end = None
     collector.stopped_at = now
@@ -1067,7 +1062,7 @@ async def dashboard_stats_csv(slug: str, user: User = Depends(get_web_user),
             [{"slot": 1, "name": "Epic Crypts"}])
         blocks.append((sn.period_start, sn.period_end, sn.summary_json.get("players", []), quotas))
     if collector.period_start is not None:
-        rows = await query_summary_rows(db, collector, collector.period_start, collector.period_end)
+        rows = await query_summary_rows(db, collector)
         live = pivot_summary(collector.kingdom, collector.clan, rows,
                              leader_name=collector.leader_canonical_name,
                              leader_excluded=frozenset(collector.leader_excluded_catalog_ids or []),
