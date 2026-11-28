@@ -31,6 +31,7 @@ async def _add_chest(db, collector, sender, chest_type, collected_at):
     db.add(Chest(
         collector_id=collector.id, chest_type_raw=chest_type, chest_type_canonical=chest_type,
         sender_raw=sender, sender_canonical=sender, collected_at=collected_at,
+        created_at=collected_at,   # отправлен сразу после сбора (пояс клана в тестах 0)
     ))
     db.add(ChestConfiguration(
         collector_id=collector.id, catalog_id=chest_type, points=10,

@@ -1,8 +1,7 @@
-"""Сундук, отправленный на сервер, обязан появиться в таблице (владелец 2026-11-28). Живой случай ELDORADO:
-пояс клана UTC+3, часы ПК бота UTC+2 — после закрытия сезона 2275 сундуков получили время раньше начала
-нового сезона и не показывались нигде. Открытому сезону принадлежат: сундуки со временем не раньше его начала
-И всё, что сервер получил после открытия сезона (поздняя отправка, другой пояс). Верхней границы у открытого
-сезона нет — он открыт, пока сервер его не закрыл."""
+"""Время одно и линейное — часы сервера (владелец 2026-11-28, «без других трактовок»): сундук попадает в тот
+учёт, который идёт в момент, когда сервер его получил. Часы ПК бота, пояс и время сбора на выбор сезона не
+влияют. Живой случай ELDORADO: пояс клана UTC+3, часы ПК UTC+2 — отправленные после закрытия сезона 2275
+сундуков получили время раньше начала нового сезона и не показывались нигде."""
 import os
 import sys
 from datetime import datetime, timedelta
@@ -112,13 +111,25 @@ async def test_season_set_by_hand_shows_chests_received_after_its_real_start(db_
 
 
 @pytest.mark.asyncio
-async def test_archive_counts_and_removes_late_and_ahead_chests(db_session):
+async def test_sent_before_season_start_is_not_in_it_whatever_the_pc_clock_says(db_session):
+    _, _, c = await _setup(db_session)
+    start, opened = await _rolled_season(db_session, c)
+    db_session.add(_chest(c, "SentEarlier", start + timedelta(hours=1), opened - timedelta(minutes=1)))
+    await db_session.commit()
+
+    assert _names(await _public(c)) == set()
+
+
+@pytest.mark.asyncio
+async def test_archive_splits_chests_exactly_at_season_end_by_send_time(db_session):
     _, _, c = await _setup(db_session)
     start, opened = await _rolled_season(db_session, c, closed_ago=timedelta(days=14, minutes=5))
     end = c.period_end
+    boundary = opened + timedelta(days=14)   # конец сезона по часам сервера, 5 минут назад
     db_session.add_all([
         _chest(c, "Late", start - timedelta(minutes=30), opened + timedelta(minutes=8)),
-        _chest(c, "Ahead", end + timedelta(minutes=30), opened + timedelta(days=14)),
+        _chest(c, "Ahead", end + timedelta(minutes=30), boundary - timedelta(minutes=1)),
+        _chest(c, "AfterEnd", end - timedelta(hours=5), boundary + timedelta(minutes=1)),
         _chest(c, "Leftover", start - timedelta(days=20), opened - timedelta(days=20)),
     ])
     await db_session.commit()
@@ -130,7 +141,8 @@ async def test_archive_counts_and_removes_late_and_ahead_chests(db_session):
         ChestSeasonHistory.period_end == end))).scalar_one()
     assert {p["name"] for p in new_row.summary_json["players"]} == {"Late", "Ahead"}
     left = (await db_session.execute(select(Chest.sender_raw))).scalars().all()
-    assert left == ["Leftover"]
+    assert set(left) == {"AfterEnd", "Leftover"}
+    assert _names(await _public(c)) == {"AfterEnd"}   # отправлен после конца — идёт в новый сезон
 
 
 @pytest.mark.asyncio

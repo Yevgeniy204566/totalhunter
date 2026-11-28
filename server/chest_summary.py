@@ -9,7 +9,7 @@ chest_history.py needs this module's summary-building logic.
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import Integer, and_, cast, func, or_, select
+from sqlalchemy import Integer, and_, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import (
@@ -128,25 +128,23 @@ def _aware(d: datetime) -> datetime:
 async def season_conditions(db: AsyncSession, collector: ChestCollector, *, until=None) -> list:
     """Условия WHERE «сундук принадлежит открытому сезону» — одни для таблиц, кабинета и архива.
 
-    collected_at — часы ПК бота, границы сезона — цифры пояса клана; они расходятся (перевод часов,
-    руководитель из другого пояса), а отправка бывает позже закрытия сезона. Поэтому кроме времени сбора
-    засчитывается всё, что сервер ПОЛУЧИЛ после открытия сезона (владелец 2026-11-28: отправленный сундук
-    обязан появиться). Верхней границы нет: сезон открыт, пока сервер его не закрыл; until нужен только
-    догону нескольких просроченных периодов."""
-    conditions = []
+    Время одно и линейное — часы сервера (владелец 2026-11-28): сундук идёт в тот учёт, который открыт в
+    момент, когда сервер его получил (created_at). collected_at — часы ПК бота, они расходятся с поясом клана
+    и на выбор сезона не влияют. until — конец сезона по часам сервера, нужен только при архивации."""
     start = collector.period_start
-    if start is not None:
-        # автоматически открытый сезон: момент открытия известен точно и не зависит от правок пояса
-        opened = (await db.execute(
-            select(func.max(ChestSeasonHistory.closed_at)).where(
-                ChestSeasonHistory.collector_id == collector.id,
-                ChestSeasonHistory.period_end == start)
-        )).scalar_one_or_none()
-        if opened is None:   # сезон выставлен вручную: переводим его начало в настоящий UTC
-            opened = start - timedelta(minutes=collector.timezone_offset_minutes or 0)
-        conditions.append(or_(Chest.collected_at >= start, Chest.created_at >= _aware(opened)))
+    if start is None:
+        return []
+    # автоматически открытый сезон начинается ровно там, где сервер закончил прошлый
+    opened = (await db.execute(
+        select(func.max(ChestSeasonHistory.closed_at)).where(
+            ChestSeasonHistory.collector_id == collector.id,
+            ChestSeasonHistory.period_end == start)
+    )).scalar_one_or_none()
+    if opened is None:   # сезон выставлен вручную: переводим его начало из пояса клана в UTC
+        opened = start - timedelta(minutes=collector.timezone_offset_minutes or 0)
+    conditions = [Chest.created_at >= _aware(opened)]
     if until is not None:
-        conditions.append(Chest.collected_at <= until)
+        conditions.append(Chest.created_at < _aware(until))
     return conditions
 
 
