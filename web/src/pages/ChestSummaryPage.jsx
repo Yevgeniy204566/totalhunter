@@ -121,7 +121,7 @@ function formatPeriodPoint(isoString) {
 
 // neutral — нейтральный домен: без логотипа и ссылки на лендинг сервиса
 export default function ChestSummaryPage({ neutral = false }) {
-  const { slug, kingdom } = useParams()
+  const { slug, kingdom, number } = useParams()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState('current')
@@ -169,12 +169,12 @@ export default function ChestSummaryPage({ neutral = false }) {
 
   const loadData = () => {
     const loader = kingdom
-      ? fetchChestByKingdomSlug(kingdom, slug)
+      ? fetchChestByKingdomSlug(kingdom, slug, number)
       : fetchChestSummary(slug)
     loader.then(setData).catch(e => setError(e.message || 'not found'))
   }
 
-  useEffect(() => { loadData() }, [slug, kingdom])  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadData() }, [slug, kingdom, number])  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (tab !== 'history' || history || !internalSlug) return

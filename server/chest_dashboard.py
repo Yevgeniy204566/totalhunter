@@ -342,7 +342,8 @@ async def get_dashboard_chests(user: User = Depends(get_web_user),
         # быть пустым — тогда откатываемся на старую (гарантированно рабочую) ссылку
         # по случайному slug, вместо битой /c/{kingdom}/ с пустым хвостом.
         _raw_url = f"https://total-hunter.com/chests/{collector.slug}"
-        _public = public_url(collector.kingdom, collector.clan, collector.custom_slug, collector.slug)
+        _public = public_url(collector.kingdom, collector.clan, collector.custom_slug, collector.slug,
+                             collector.address_number)
         _nice_url = _public if _public != _raw_url else None
         own_rows = await _collector_rows(db, collector)
         result.append({
@@ -400,7 +401,7 @@ async def get_view_only_chests(user: User = Depends(get_web_user),
         ]
         out.append({
             "kingdom": c.kingdom, "clan": c.clan,
-            "public_url": public_url(c.kingdom, c.clan, c.custom_slug, c.slug),
+            "public_url": public_url(c.kingdom, c.clan, c.custom_slug, c.slug, c.address_number),
             "rows": rows,
             "catalog_options": await _load_catalog_options(db, rows),
             "quotas": c.quotas or [],

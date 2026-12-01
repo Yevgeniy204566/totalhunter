@@ -464,6 +464,8 @@ class ChestCollector(Base):
     language          = Column(String(8),  nullable=True)
     management_token  = Column(String(32), nullable=True, unique=True)
     custom_slug       = Column(String(100), nullable=True)
+    # номер в адресе среди таблиц с тем же адресом в королевстве: 1 — /c/229/eldorado, 2 — …/eldorado/2
+    address_number    = Column(Integer, nullable=False, server_default="1")
     created_at        = Column(TIMESTAMP(timezone=True), nullable=False,
                                server_default=func.now())
     timezone_offset_minutes = Column(Integer, nullable=True)

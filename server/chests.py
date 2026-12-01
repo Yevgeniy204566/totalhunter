@@ -58,6 +58,17 @@ class ChestImportPayload(BaseModel):
     items: List[ChestItemIn]
 
 
+async def next_address_number(db: AsyncSession, kingdom: str, clan: str) -> int:
+    """Номер адреса новой таблицы (владелец 2026-12-01): первая таблица клана в королевстве — без номера,
+    следующие с тем же адресом — 2, 3, … Выдаётся один раз и не пересчитывается, ссылки не перепутываются."""
+    rows = (await db.execute(
+        select(ChestCollector.clan, ChestCollector.address_number)
+        .where(func.lower(ChestCollector.kingdom) == kingdom.lower())
+    )).all()
+    wanted = clan_to_slug(clan)
+    return max((number for name, number in rows if clan_to_slug(name) == wanted), default=0) + 1
+
+
 async def _get_or_create_collector(kingdom: str, clan: str, user_id: int,
                                    db: AsyncSession) -> ChestCollector:
     existing = (await db.execute(
@@ -73,6 +84,7 @@ async def _get_or_create_collector(kingdom: str, clan: str, user_id: int,
     collector = ChestCollector(
         kingdom=kingdom, clan=clan, user_id=user_id,
         slug=secrets.token_urlsafe(16),
+        address_number=await next_address_number(db, kingdom, clan),
     )
     db.add(collector)
     await db.flush()
@@ -264,7 +276,8 @@ async def import_chests(payload: ChestImportPayload, db: AsyncSession = Depends(
 def _set_public_link(result: dict, collector, neutral: bool) -> None:
     """Ссылка на публичную таблицу. Для нейтрального домена (?neutral=1, владелец 2026-10-28) — только путь: полный
     адрес сервиса во вкладке Network связал бы страницу с Total Hunter."""
-    url = public_url(collector.kingdom, collector.clan, collector.custom_slug, collector.slug)
+    url = public_url(collector.kingdom, collector.clan, collector.custom_slug, collector.slug,
+                     collector.address_number)
     if neutral:
         result["public_path"] = url.removeprefix(SITE)
     else:
@@ -377,7 +390,7 @@ async def public_upsert_player_profile(payload: PublicPlayerProfileIn,
     return {"ok": True}
 
 
-async def find_collector_by_kingdom_name(db: AsyncSession, kingdom: str, name: str):
+async def find_collector_by_kingdom_name(db: AsyncSession, kingdom: str, name: str, number: int = 1):
     """Клан по королевству + названию «как ввели» или слагу из ссылки: оба сводятся к
     одному виду той же транслитерацией (clan_to_slug('feniks') == 'feniks')."""
     collectors = (await db.execute(
@@ -388,16 +401,17 @@ async def find_collector_by_kingdom_name(db: AsyncSession, kingdom: str, name: s
     wanted = clan_to_slug(name)
     return next(
         (c for c in collectors if
-         (c.custom_slug and c.custom_slug.lower() == name.strip().lower()) or
-         (wanted and clan_to_slug(c.clan) == wanted)),
+         (number == 1 and c.custom_slug and c.custom_slug.lower() == name.strip().lower()) or
+         (c.address_number == number and wanted and clan_to_slug(c.clan) == wanted)),
         None
     )
 
 
 @router.get("/by/{kingdom}/{custom_slug}")
-async def get_chest_by_kingdom_slug(kingdom: str, custom_slug: str, neutral: bool = False,
+@router.get("/by/{kingdom}/{custom_slug}/{number}")
+async def get_chest_by_kingdom_slug(kingdom: str, custom_slug: str, number: int = 1, neutral: bool = False,
                                     db: AsyncSession = Depends(get_db)):
-    collector = await find_collector_by_kingdom_name(db, kingdom, custom_slug)
+    collector = await find_collector_by_kingdom_name(db, kingdom, custom_slug, number)
     if not collector:
         raise HTTPException(status_code=404, detail="Collector not found")
 

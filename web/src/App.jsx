@@ -38,6 +38,7 @@ export default function App() {
       <Route path="/ref/:code" element={<RefPage />} />
       <Route path="/chests/:slug" element={<ChestSummaryPage />} />
       <Route path="/c/:kingdom/:slug" element={<ChestSummaryPage />} />
+      <Route path="/c/:kingdom/:slug/:number" element={<ChestSummaryPage />} />
       <Route path="/ancients/:slug" element={<PublicAncientsPage />} />
       {import.meta.env.DEV && <Route path="/dev/names" element={<NamePreviewPage />} />}
 

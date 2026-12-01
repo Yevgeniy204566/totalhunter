@@ -140,8 +140,9 @@ export async function fetchChestSummary(slug) {
   return res.json()
 }
 
-export async function fetchChestByKingdomSlug(kingdom, slug) {
-  const res = await fetch(`${BASE}/api/v1/chests/by/${encodeURIComponent(kingdom)}/${encodeURIComponent(slug)}${neutralQuery()}`)
+export async function fetchChestByKingdomSlug(kingdom, slug, number) {
+  const tail = number ? `/${encodeURIComponent(number)}` : ''
+  const res = await fetch(`${BASE}/api/v1/chests/by/${encodeURIComponent(kingdom)}/${encodeURIComponent(slug)}${tail}${neutralQuery()}`)
   if (!res.ok) throw new Error('Not found')
   return res.json()
 }

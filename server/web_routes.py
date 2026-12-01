@@ -425,7 +425,7 @@ async def _chest_links_with_urls(db: AsyncSession, links: list) -> list:
     out = []
     for l in links:
         c = await find_collector_by_kingdom_name(db, l["kingdom"], l["clan"])
-        out.append({**l, "url": public_url(c.kingdom, c.clan, c.custom_slug, c.slug) if c else None})
+        out.append({**l, "url": public_url(c.kingdom, c.clan, c.custom_slug, c.slug, c.address_number) if c else None})
     return out
 
 

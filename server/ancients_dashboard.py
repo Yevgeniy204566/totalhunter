@@ -22,6 +22,7 @@ from ancient_quota import (
     ANCIENT_LEVEL_HP, OFFICER_RANKS, RANKS, VALID_PRESETS, parse_troop_level,
     shortfall_pct, split_strategy_a, split_strategy_b, total_quota_millions,
 )
+from chests import next_address_number
 from database import get_db
 from models import (
     AncientCalculation, AncientEditor, AncientInviteCode,
@@ -126,6 +127,7 @@ async def create_clan(
     collector = ChestCollector(
         kingdom=kingdom, clan=clan, user_id=user.id,
         slug=secrets.token_urlsafe(16),
+        address_number=await next_address_number(db, kingdom, clan),
     )
     db.add(collector)
     await db.commit()

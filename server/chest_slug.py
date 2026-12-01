@@ -46,12 +46,14 @@ def clan_to_slug(clan: str) -> str:
 SITE = "https://total-hunter.com"
 
 
-def public_url(kingdom: str, clan: str, custom_slug, raw_slug: str) -> str:
+def public_url(kingdom: str, clan: str, custom_slug, raw_slug: str, number: int = 1) -> str:
     """Единственное место, где строится публичная ссылка на таблицу клана (владелец
     2026-09-26: везде читаемые ссылки латиницей, без %D0%A4...). Свой адрес лидера →
     транслитерация названия (/c/229/feniks) → если латиницы не получилось (иероглифы и
     т.п.) — старая гарантированно рабочая /chests/{slug}, а не /c/229/ с пустым хвостом."""
     nice = custom_slug or clan_to_slug(clan)
     if nice:
-        return f"{SITE}/c/{kingdom}/{nice}"
+        # одинаковые адреса различает номер таблицы; свой адрес лидера уникален сам
+        tail = f"/{number}" if number > 1 and not custom_slug else ""
+        return f"{SITE}/c/{kingdom}/{nice}{tail}"
     return f"{SITE}/chests/{raw_slug}"

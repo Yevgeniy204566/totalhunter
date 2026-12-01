@@ -17,6 +17,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <Routes>
         <Route path="/c/:kingdom/:slug" element={<ChestSummaryPage neutral />} />
+        <Route path="/c/:kingdom/:slug/:number" element={<ChestSummaryPage neutral />} />
         <Route path="/chests/:slug" element={<ChestSummaryPage neutral />} />
         <Route path="/ancients/:slug" element={<PublicAncientsPage />} />
         <Route path="*" element={null} />
