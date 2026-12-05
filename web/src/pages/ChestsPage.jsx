@@ -9,6 +9,7 @@ import ChestGuide from '../components/ChestGuide.jsx'
 import MixerTab from '../components/MixerTab.jsx'
 import { suggestNames } from '../lib/nameSuggest.js'
 import { createKeyedGuard } from '../lib/keyedGuard.js'
+import { expandAliasRows } from '../lib/playerAliases.js'
 import { DEFAULT_SETTINGS } from '../lib/emcQuota.js'
 import { chestGroup, groupColor, isEmcId, isEpicCryptId } from '../lib/chestGroups.js'
 
@@ -583,7 +584,7 @@ export default function ChestsPage() {
 
   async function doSavePlayerAliases(slug) {
     try {
-      await api.dashboardChestsPlayerAliases(slug, playerRowsByCollector[slug])
+      await api.dashboardChestsPlayerAliases(slug, expandAliasRows(playerRowsByCollector[slug]))
       // Save rank + troop_level profiles in the same action
       const profileRows = (playerRowsByCollector[slug] || [])
         .filter(r => (r.canonical_name || r.raw_name || '').trim())

@@ -391,7 +391,8 @@ async def test_get_chests_includes_unmapped_sender_as_player_alias_row(db_sessio
     assert resp.status_code == 200
     collector_data = resp.json()["collectors"][0]
     assert collector_data["player_alias_rows"] == [
-        {"raw_name": "Araiina", "canonical_name": "Araiina", "rank": None, "troop_level": None, "hero_level": None}
+        {"raw_name": "Araiina", "canonical_name": "Araiina", "raw_names": ["Araiina"],
+         "rank": None, "troop_level": None, "hero_level": None}
     ]
 
 
@@ -413,8 +414,84 @@ async def test_get_chests_includes_existing_player_alias_with_canonical_name(db_
     assert resp.status_code == 200
     collector_data = resp.json()["collectors"][0]
     assert collector_data["player_alias_rows"] == [
-        {"raw_name": "Araiina", "canonical_name": "Arahna", "rank": None, "troop_level": None, "hero_level": None}
+        {"raw_name": "Araiina", "canonical_name": "Arahna", "raw_names": ["Araiina"],
+         "rank": None, "troop_level": None, "hero_level": None}
     ]
+
+
+@pytest.mark.asyncio
+async def test_player_rows_one_per_player_with_latest_spelling(db_session):
+    """Владелец 2026-12-05: все когда-либо распознанные написания одного игрока занимали по строке
+    (ELDORADO: 171 строка на 114 игроков). Строка одна, видно последнее написание (по самому свежему
+    сундуку), остальные — в raw_names, чтобы «Сохранить» отправил их обратно и они не стёрлись."""
+    user, token = await _create_user_with_token(db_session)
+    collector = await _create_collector(db_session, user.id, slug="one-row-slug")
+    now = datetime.utcnow()
+    for raw, hours in (("Дерэль_", 50), ("Дерэл b", 1), ("Дерэль", 20)):
+        db_session.add(Chest(collector_id=collector.id, sender_raw=raw, sender_canonical=raw,
+                             chest_type_raw="X", chest_type_canonical="X",
+                             collected_at=now - timedelta(hours=hours)))
+        db_session.add(PlayerAlias(collector_id=collector.id, raw_name=raw, canonical_name="Дерэль"))
+    # написание в словаре без единого сундука — тоже в списке, но не «последнее»
+    db_session.add(PlayerAlias(collector_id=collector.id, raw_name="Дeрэль old", canonical_name="Дерэль"))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/web/dashboard/chests",
+                                headers={"Authorization": f"Bearer {token}"})
+    rows = resp.json()["collectors"][0]["player_alias_rows"]
+    assert len(rows) == 1
+    assert rows[0]["canonical_name"] == "Дерэль"
+    assert rows[0]["raw_name"] == "Дерэл b"
+    assert rows[0]["raw_names"][0] == "Дерэл b"
+    assert set(rows[0]["raw_names"]) == {"Дерэль_", "Дерэл b", "Дерэль", "Дeрэль old"}
+
+
+@pytest.mark.asyncio
+async def test_player_rows_unmapped_spelling_stays_separate_row(db_session):
+    """Новое написание, ещё не сопоставленное, — отдельной строкой: иначе его нельзя привязать."""
+    user, token = await _create_user_with_token(db_session)
+    collector = await _create_collector(db_session, user.id, slug="unmapped-sep-slug")
+    for raw in ("Engel", "Engel i"):
+        db_session.add(Chest(collector_id=collector.id, sender_raw=raw, sender_canonical=raw,
+                             chest_type_raw="X", chest_type_canonical="X",
+                             collected_at=datetime.utcnow() - timedelta(hours=1)))
+    db_session.add(PlayerAlias(collector_id=collector.id, raw_name="Engel", canonical_name="Engel"))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/web/dashboard/chests",
+                                headers={"Authorization": f"Bearer {token}"})
+    rows = resp.json()["collectors"][0]["player_alias_rows"]
+    assert sorted((r["raw_name"], r["raw_names"]) for r in rows) == [
+        ("Engel", ["Engel"]), ("Engel i", ["Engel i"])]
+
+
+@pytest.mark.asyncio
+async def test_saving_grouped_row_keeps_hidden_spellings(db_session):
+    """Сайт отправляет каждое написание из raw_names с правильным именем — смена имени уводит
+    за собой все скрытые написания, ни одно не удаляется."""
+    user, token = await _create_user_with_token(db_session)
+    collector = await _create_collector(db_session, user.id, slug="save-grouped-slug")
+    cid = collector.id
+    for raw in ("Дерэль_", "Дерэль"):
+        db_session.add(Chest(collector_id=collector.id, sender_raw=raw, sender_canonical=raw,
+                             chest_type_raw="X", chest_type_canonical="X",
+                             collected_at=datetime.utcnow() - timedelta(hours=1)))
+        db_session.add(PlayerAlias(collector_id=collector.id, raw_name=raw, canonical_name="Дерэль"))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post("/web/dashboard/chests/player-aliases",
+                                 headers={"Authorization": f"Bearer {token}"},
+                                 json={"collector_slug": "save-grouped-slug", "rows": [
+                                     {"raw_name": "Дерэль_", "canonical_name": "Дерель"},
+                                     {"raw_name": "Дерэль", "canonical_name": "Дерель"}]})
+    assert resp.status_code == 200
+    saved = (await db_session.execute(
+        select(PlayerAlias.raw_name, PlayerAlias.canonical_name)
+        .where(PlayerAlias.collector_id == cid))).all()
+    assert sorted(saved) == [("Дерэль", "Дерель"), ("Дерэль_", "Дерель")]
 
 
 @pytest.mark.asyncio

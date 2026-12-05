@@ -246,14 +246,28 @@ async def _player_alias_rows(db: AsyncSession, collector: ChestCollector,
 
     hidden = set(collector.hidden_players or [])
     stale = await stale_player_names(db, collector)   # 7 дней без сундуков — только прячем из списка
-    rows = []
+    # Одна строка на игрока (владелец 2026-12-05: ELDORADO — 171 строка на 114 игроков из-за старых
+    # ошибок распознавания). Видно написание самого свежего сундука; все написания уходят в raw_names —
+    # «Сохранить» заменяет словарь целиком, и не отправленное сайтом написание стёрлось бы из базы.
+    last_seen = dict((await db.execute(
+        select(Chest.sender_raw, func.max(Chest.collected_at))
+        .where(Chest.collector_id == collector.id)
+        .group_by(Chest.sender_raw)
+    )).all())
+    by_canonical: dict[str, list[str]] = {}
     for a in aliases:
         if a.canonical_name in hidden or a.canonical_name in stale:
             continue
-        profile = profile_map.get(a.canonical_name)
+        by_canonical.setdefault(a.canonical_name, []).append(a.raw_name)
+    rows = []
+    for canonical, raws in by_canonical.items():
+        raws.sort(key=lambda r: (last_seen.get(r) is not None, last_seen.get(r) or datetime.min),
+                  reverse=True)
+        profile = profile_map.get(canonical)
         rows.append({
-            "raw_name": a.raw_name,
-            "canonical_name": a.canonical_name,
+            "raw_name": raws[0],
+            "canonical_name": canonical,
+            "raw_names": raws,
             "rank": profile.rank if profile else None,
             "troop_level": profile.troop_level if profile else None,
             "hero_level": profile.hero_level if profile else None,
@@ -274,6 +288,7 @@ async def _player_alias_rows(db: AsyncSession, collector: ChestCollector,
         rows.append({
             "raw_name": raw_name,
             "canonical_name": canonical or raw_name,  # fallback so POST can always save
+            "raw_names": [raw_name],
             "rank": profile.rank if profile else None,
             "troop_level": profile.troop_level if profile else None,
             "hero_level": profile.hero_level if profile else None,
