@@ -2231,9 +2231,22 @@ def pick_list_style() -> dict:
                 dropdown_text_color=PICK_LIST_COLOR)
 
 
+def app_icon_path() -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'icon.ico')
+
+
 class TotalHunterApp(ctk.CTk):
+    def _apply_window_icon(self) -> None:
+        try:
+            self.iconbitmap(app_icon_path())
+        except Exception:
+            pass   # нет файла/не та ОС — останется значок по умолчанию, бот работает
+
     def __init__(self):
         super().__init__()
+        # Алмаз вместо синего квадрата CustomTkinter в заголовке (владелец 2026-12-05). CTk ставит свой
+        # значок через ~200 мс после создания окна — поэтому позже, иначе он перекрыл бы наш.
+        self.after(300, self._apply_window_icon)
         self._roy_self_reported: set = set()  # координаты только что найденные нами — не звучать в ROY
         self._awaiting_link = False  # нажата «Войти», ждём linked=True из long-poll баланса
         self.engine = HuntEngine()
