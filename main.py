@@ -277,6 +277,18 @@ def cal_video_link_click_url():
     return CALIBRATION_VIDEO_URL if CALIBRATION_VIDEO_URL else None
 
 
+def cal_single_point_start(target_id, saved_a, saved_b, screen_w, screen_h):
+    """Где открыть лупу точки А/Б. Владелец 2026-12-05: «нажимаю Сохранить, а точка всё равно
+    смещается» — лупа всегда стартовала с эталона, и «Зафиксировать» без правки записывало его
+    поверх калибровки. Сохранённая точка — в приоритете; эталон под размер экрана — только если
+    калибровки нет (coord_manager без калибровки держит сам эталон REF_A/REF_B 1920×1080)."""
+    ref = REF_A if target_id == "ref_a" else REF_B
+    saved = saved_a if target_id == "ref_a" else saved_b
+    if saved and tuple(saved) != tuple(ref):
+        return tuple(saved)
+    return (round(ref[0] * screen_w / 1920), round(ref[1] * screen_h / 1080))
+
+
 def cal_merge_calibration_point(target_id, new_point, current_a, current_b):
     """Калибровка ОДНОЙ точки (ref_a или ref_b) — вторая берётся из уже сохранённой
     калибровки, не пересчитывается и не подменяется. Баг, найденный владельцем при живой
@@ -2241,6 +2253,7 @@ class TotalHunterApp(ctk.CTk):
         self._chest_stop_event = threading.Event()
         self._chest_abort_event = threading.Event()
         self._chest_elapsed = 0.0       # таймер сбора: накоплено секунд
+        self._chest_time_sent = False   # на экране время уже отправленного батча — новый старт с нуля
         self._chest_t0 = None           # момент последнего запуска (None — стоит)
         self._chest_timer_job = None
         self._chest_last_progress = None   # когда последний раз появилась распознанная запись
@@ -3556,7 +3569,7 @@ class TotalHunterApp(ctk.CTk):
         self._chest_running = True
         self._chest_last_progress = time.monotonic()
         self._chest_stalled = False
-        self._chest_timer_start()
+        self._chest_timer_begin_run()
         self._chest_stop_event = threading.Event()
         self._chest_abort_event = threading.Event()
         abort_event = self._chest_abort_event
@@ -3641,7 +3654,7 @@ class TotalHunterApp(ctk.CTk):
         self._chest_running = True
         self._chest_last_progress = time.monotonic()
         self._chest_stalled = False
-        self._chest_timer_start()
+        self._chest_timer_begin_run()
         self._chest_stop_event = threading.Event()
         self._chest_abort_event = threading.Event()   # свежий на КАЖДЫЙ старт, иначе старый abort глушит сбор
         import chest_reader
@@ -3778,10 +3791,19 @@ class TotalHunterApp(ctk.CTk):
             self._chest_t0 = time.monotonic()   # сбор продолжается следующей порцией — отсчёт с нуля
         self._chest_timer_render()
 
-    def _reset_timer_after_send(self, send_result) -> None:
-        """Время обнуляется вместе с «Отправлено», когда батч реально ушёл на сервер."""
+    def _mark_timer_after_send(self, send_result) -> None:
+        """Владелец 2026-12-05: после отправки время сбора остаётся на экране рядом с «Отправлено N»
+        (раньше обнулялось сразу) и обнуляется при следующем запуске — см. _chest_timer_begin_run."""
         if send_result.get("success") and not send_result.get("empty"):
+            self._chest_time_sent = True
+
+    def _chest_timer_begin_run(self) -> None:
+        """Запуск сбора/распознавания: после отправленного батча — отсчёт с нуля, иначе (Стоп без
+        отправки) время продолжает копиться, как раньше."""
+        if self._chest_time_sent and self._chest_t0 is None:
+            self._chest_time_sent = False
             self._chest_timer_reset()
+        self._chest_timer_start()
 
     def _send_chest_batch(self, kingdom, clan):
         """Общая логика отправки батча — переиспользуется и ручной кнопкой
@@ -3831,7 +3853,7 @@ class TotalHunterApp(ctk.CTk):
                 else:
                     result = dict(group_result)
             result["sent"] = sent   # «Отправлено: N» под СТАРТ — только реально ушедшие сундуки
-            self.after(0, lambda r=dict(result): self._reset_timer_after_send(r))
+            self.after(0, lambda r=dict(result): self._mark_timer_after_send(r))
             return result
         finally:
             conn.close()
@@ -6735,11 +6757,11 @@ class TotalHunterApp(ctk.CTk):
             (self._point_a/self._point_b), не пересчитывается."""
             from calibration_ui import calibrate_one_point
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            start = cal_single_point_start(target_id, coord_manager._point_a,
+                                           coord_manager._point_b, sw, sh)
             if target_id == "ref_a":
-                start = (round(REF_A[0] * sw / 1920), round(REF_A[1] * sh / 1080))
                 label = "Точка А — центр мини-карты (лево-низ)"
             else:
-                start = (round(REF_B[0] * sw / 1920), round(REF_B[1] * sh / 1080))
                 label = "Точка Б — крестик серебра (право-верх)"
             self.iconify()  # minimize (not withdraw) — withdraw breaks child Toplevels
             try:

@@ -249,3 +249,21 @@ class TestVideoLink:
             assert _main_module.cal_video_link_click_url() == "https://www.youtube.com/watch?v=placeholder"
         finally:
             _main_module.CALIBRATION_VIDEO_URL = original
+
+
+class TestCalSinglePointStart:
+    """Владелец 2026-12-05: «нажимаю Сохранить, а точка всё равно смещается» — лупа точки А/Б
+    открывалась в заводском положении (REF под размер экрана), а не в сохранённой точке.
+    Повторное «Зафиксировать» без правки молча записывало заводскую точку поверх калибровки."""
+
+    cal_single_point_start = staticmethod(_main_module.cal_single_point_start)
+
+    def test_opens_at_saved_point_a(self):
+        assert self.cal_single_point_start("ref_a", (121, 1248), (1531, 107), 2560, 1440) == (121, 1248)
+
+    def test_opens_at_saved_point_b(self):
+        assert self.cal_single_point_start("ref_b", (121, 1248), (1531, 107), 2560, 1440) == (1531, 107)
+
+    def test_no_calibration_falls_back_to_reference_scaled_to_screen(self):
+        assert self.cal_single_point_start("ref_a", None, None, 2560, 1440) == (120, 1233)
+        assert self.cal_single_point_start("ref_b", None, None, 2560, 1440) == (1532, 117)

@@ -69,6 +69,7 @@ def _app(running=False):
     app._chest_elapsed = 0.0
     app._chest_t0 = None
     app._chest_timer_job = None
+    app._chest_time_sent = False
     app._chest_last_progress = None
     app._chest_stalled = False
     return app

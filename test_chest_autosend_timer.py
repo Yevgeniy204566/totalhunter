@@ -89,6 +89,7 @@ def _app():
     app._chest_elapsed = 0.0
     app._chest_t0 = None
     app._chest_timer_job = None
+    app._chest_time_sent = False
     app._chest_last_progress = None
     app._chest_stalled = False
     app._chest_selfcheck_note = None
@@ -140,6 +141,7 @@ def _timer_app(monkeypatch):
     app._chest_elapsed = 0.0
     app._chest_t0 = None
     app._chest_timer_job = None
+    app._chest_time_sent = False
     clock = {"t": 1000.0}
     monkeypatch.setattr(_main_module.time, "monotonic", lambda: clock["t"])
     app.after = lambda ms, fn=None, *a: "job"
@@ -161,7 +163,7 @@ def test_timer_runs_stops_and_accumulates(monkeypatch):
     assert app.chest_time_label.configure.called
 
 
-def test_timer_resets_on_batch_sent_and_keeps_running(monkeypatch):
+def test_timer_reset_keeps_running(monkeypatch):
     app, clock = _timer_app(monkeypatch)
     app._chest_timer_start()
     clock["t"] += 100
@@ -171,18 +173,38 @@ def test_timer_resets_on_batch_sent_and_keeps_running(monkeypatch):
     assert app._chest_elapsed_now() == 10
 
 
-def test_successful_send_resets_timer(monkeypatch):
+def test_successful_send_keeps_time_until_next_start(monkeypatch):
+    """Владелец 2026-12-05: после отправки батча время сбора остаётся на экране рядом с
+    «Отправлено N»; обнуляется при следующем запуске сбора."""
     app, clock = _timer_app(monkeypatch)
     app._chest_timer_start()
-    clock["t"] += 100
-    app._reset_timer_after_send({"success": True, "sent": 5})
-    assert app._chest_elapsed_now() == 0
+    clock["t"] += 600
+    app._chest_timer_stop()
+    app._mark_timer_after_send({"success": True, "sent": 1000})
+    clock["t"] += 300
+    assert app._chest_elapsed_now() == 600
+    app._chest_timer_begin_run()           # «Старт» после отправленного батча — отсчёт с нуля
+    clock["t"] += 5
+    assert app._chest_elapsed_now() == 5
 
 
-def test_failed_or_empty_send_keeps_timer(monkeypatch):
+def test_send_during_running_collection_does_not_reset(monkeypatch):
+    """Батч ушёл посреди сбора (лимит батча) — время продолжает идти, не обнуляется."""
     app, clock = _timer_app(monkeypatch)
-    app._chest_timer_start()
+    app._chest_timer_begin_run()
     clock["t"] += 100
-    app._reset_timer_after_send({"success": False})
-    app._reset_timer_after_send({"success": True, "empty": True})
-    assert app._chest_elapsed_now() == 100
+    app._mark_timer_after_send({"success": True, "sent": 5})
+    clock["t"] += 10
+    assert app._chest_elapsed_now() == 110
+
+
+def test_start_after_stop_without_send_keeps_accumulating(monkeypatch):
+    app, clock = _timer_app(monkeypatch)
+    app._chest_timer_begin_run()
+    clock["t"] += 100
+    app._chest_timer_stop()
+    app._mark_timer_after_send({"success": False})
+    app._mark_timer_after_send({"success": True, "empty": True})
+    app._chest_timer_begin_run()
+    clock["t"] += 20
+    assert app._chest_elapsed_now() == 120

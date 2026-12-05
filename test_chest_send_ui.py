@@ -51,6 +51,7 @@ def test_collection_done_shows_error_instead_of_plain_stopped():
     app._chest_elapsed = 0.0
     app._chest_t0 = None
     app._chest_timer_job = None
+    app._chest_time_sent = False
     app._chest_delete_batch_btn = MagicMock()
     app._update_chest_counts_display = MagicMock()
     app._refresh_chest_queue = MagicMock()
