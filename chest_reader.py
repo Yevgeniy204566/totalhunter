@@ -72,6 +72,9 @@ SOURCE_REF_RECT = (865, 398, 371, 24)
 BUTTON_X_FRAC = (0.78, 1.0)
 BUTTON_Y_FRAC = (0.45, 1.0)
 OPEN_BUTTON_REF_POS = (1352, 416)
+# Полуразмер рамки поиска кнопки вокруг точки клика (эталон 1920×1080): кнопка ~110×30,
+# с запасом на подстройку — сосед-строка и песок за окном в рамку не попадают.
+OPEN_BUTTON_HALF_REF = (60, 20)
 
 # A single missed detection (dialog open animation, a hover-state color shift,
 # a reward popup momentarily overlapping the button) must not be read as "list
@@ -433,31 +436,34 @@ def delete_sent(conn, ids):
     conn.commit()
 
 
+def _open_button_point():
+    """Куда бот кликает «Открыть»: калибровка + подстройка «chest_collect» (см. OPEN_BUTTON_REF_POS)."""
+    cx, cy = coord_manager.to_screen_dialog(*OPEN_BUTTON_REF_POS)
+    dx, dy = coord_manager.get_ui_offset("chest_collect")
+    return cx + dx, cy + dy
+
+
+def open_button_region():
+    """Рамка размером с кнопку вокруг точки клика, в экранных пикселях."""
+    cx, cy = _open_button_point()
+    rx, ry = OPEN_BUTTON_REF_POS
+    x0, y0 = coord_manager.to_screen_dialog(rx, ry)
+    x1, y1 = coord_manager.to_screen_dialog(rx + OPEN_BUTTON_HALF_REF[0], ry + OPEN_BUTTON_HALF_REF[1])
+    hw, hh = x1 - x0, y1 - y0
+    return (cx - hw, cy - hh, 2 * hw, 2 * hh)
+
+
 def find_open_button(bbox, dialog):
-    """Presence-only check: does a green «Открыть» button exist in the top row
-    right now? Used solely as the "list is empty, stop" signal — the returned
-    position is intentionally NOT used for clicking, see click_open_button.
-    Row height comes from detect_row_pitch(dialog) — measured on the actual
-    captured frame, not a fixed pixel constant — so the search band lands on
-    the real row content at any resolution/scene. If no row boundary can be
-    measured (dialog has no visible row), that itself counts as "no button"."""
-    x, y, w, h = bbox
-    pitch, row_top = detect_row_pitch(dialog)
-    if pitch is None:
-        return None
-    region = (
-        x + int(w * BUTTON_X_FRAC[0]),
-        y + row_top + int(pitch * BUTTON_Y_FRAC[0]),
-        int(w * (BUTTON_X_FRAC[1] - BUTTON_X_FRAC[0])),
-        int(pitch * (BUTTON_Y_FRAC[1] - BUTTON_Y_FRAC[0])),
-    )
-    return find_colored_button(region, color='green', pick='largest')
+    """Есть ли зелёная «Открыть» в верхней строке — единственный сигнал «список пуст, стоп».
+    Ищется в рамке вокруг точки клика, а не по найденному цветом окну (владелец 2026-12-05):
+    песок на карте того же цвета, что список подарков, — «окно» по цвету разрасталось на весь
+    экран, кнопку искали не там, и сбор на песке сразу останавливался. bbox/dialog не нужны —
+    сигнатура оставлена ради вызывающего кода и тестов, которые его подменяют."""
+    return find_colored_button(open_button_region(), color='green', pick='largest')
 
 
 def click_open_button(pause_range=ANTI_DETECT_PAUSE_RANGE):
-    cx, cy = coord_manager.to_screen_dialog(*OPEN_BUTTON_REF_POS)
-    dx, dy = coord_manager.get_ui_offset("chest_collect")
-    cx, cy = cx + dx, cy + dy
+    cx, cy = _open_button_point()
     click_x = cx + random.randint(-ANTI_DETECT_OFFSET_PX, ANTI_DETECT_OFFSET_PX)
     click_y = cy + random.randint(-5, 5)
     pyautogui.click(click_x, click_y)

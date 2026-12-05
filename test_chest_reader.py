@@ -296,48 +296,31 @@ def test_get_unsynced_counts_empty_after_full_sync(tmp_path):
     assert counts == {}
 
 
-def _synthetic_scaled_dialog():
-    """A dialog rendered at a bigger real pixel size than the reference monitor
-    (e.g. a 2K screen where the game draws everything ~1.33x larger) — three
-    horizontal bands 133px tall each, giving detect_row_pitch two clean edges to
-    measure, exactly like tournament_reader's own fixture-based test does with a
-    real screenshot. Reproduces the bug class without needing a real 2K capture."""
-    h, w = 399, 600
-    dialog = np.zeros((h, w, 3), dtype=np.uint8)
-    dialog[0:133] = 60
-    dialog[133:266] = 180
-    dialog[266:399] = 60
-    return dialog
+def test_find_open_button_looks_at_click_point_not_at_color_blob(monkeypatch):
+    """Владелец 2026-12-05: на песке бот не собирал сундуки — песок того же цвета, что список
+    подарков, «окно» по цвету разрасталось на весь экран, кнопку искали не там → «список пуст».
+    Кнопка ищется в рамке вокруг той же точки, куда бот кликает (калибровка + подстройка
+    «chest_collect»), — найденное по цвету окно на это больше не влияет."""
+    scale = {"k": 2}
+    monkeypatch.setattr(cr.coord_manager, "to_screen_dialog",
+                        lambda x, y: (x * scale["k"], y * scale["k"]))
+    monkeypatch.setattr(cr.coord_manager, "get_ui_offset", lambda name: (7, -3))
+    captured = []
+    monkeypatch.setattr(cr, "find_colored_button",
+                        lambda region, color, pick: captured.append((region, color)) or (1, 1))
+
+    huge_sand_bbox = (1, 89, 2344, 1311)
+    assert cr.find_open_button(huge_sand_bbox, None) == (1, 1)
+    cx, cy = 1352 * 2 + 7, 416 * 2 - 3
+    hw, hh = cr.OPEN_BUTTON_HALF_REF[0] * 2, cr.OPEN_BUTTON_HALF_REF[1] * 2
+    assert captured == [((cx - hw, cy - hh, 2 * hw, 2 * hh), "green")]
 
 
-def test_find_open_button_scales_search_band_to_measured_pitch_not_hardcoded_100():
-    """Reproduces the 2K bug: chest_reader used to search a band computed from the
-    hardcoded ROW_PITCH=100 (correct only at the original calibration resolution).
-    On a dialog whose real on-screen row height is bigger (measured pitch=133 here,
-    simulating a 2K monitor), the search band must scale with the MEASURED pitch —
-    otherwise it lands above the real row content and the button is never found,
-    which is read as "list empty" and stops collection early."""
-    dialog = _synthetic_scaled_dialog()
-    measured_pitch, measured_row_top = cr.detect_row_pitch(dialog)
-    assert (measured_pitch, measured_row_top) == (133, 132)  # sanity on the fixture itself
-
-    captured = {}
-
-    def fake_find_colored_button(region, color, pick):
-        captured['region'] = region
-        captured['color'] = color
-        return None
-
-    import chest_reader as cr_mod
-    monkey_target = cr_mod.find_colored_button
-    cr_mod.find_colored_button = fake_find_colored_button
-    try:
-        bbox = (671, 340, 600, 399)
-        cr.find_open_button(bbox, dialog)
-        x, y, w, h = captured['region']
-        assert (x, y, w, h) == (1139, 531, 131, 73)
-    finally:
-        cr_mod.find_colored_button = monkey_target
+def test_find_open_button_none_when_no_green_at_click_point(monkeypatch):
+    monkeypatch.setattr(cr.coord_manager, "to_screen_dialog", lambda x, y: (x, y))
+    monkeypatch.setattr(cr.coord_manager, "get_ui_offset", lambda name: (0, 0))
+    monkeypatch.setattr(cr, "find_colored_button", lambda region, color, pick: None)
+    assert cr.find_open_button((0, 0, 10, 10), None) is None
 
 
 def test_click_open_button_uses_fixed_point_plus_tuning_offset(monkeypatch):
