@@ -142,12 +142,6 @@ async def _raw_type_counts(db: AsyncSession, collector_id: int) -> dict:
     return {raw: count for raw, count in rows}
 
 
-def _total_ever_for_catalog(catalog_id: Optional[str], aliases: list, raw_counts: dict) -> int:
-    if catalog_id is None:
-        return 0
-    return sum(raw_counts.get(a.raw_type, 0) for a in aliases if a.catalog_id == catalog_id)
-
-
 async def _load_localization_lookup(db: AsyncSession) -> dict:
     """display_text (нормализованный) -> canonical_type — глобальная таблица переводов
     (не per-collector), источник авто-сопоставления нераспознанных названий (владелец
@@ -168,63 +162,66 @@ async def _collector_rows(db: AsyncSession, collector: ChestCollector) -> list:
     raw_counts = await _raw_type_counts(db, collector.id)
     localization_lookup = await _load_localization_lookup(db)
 
-    rows = []
-    seen_catalog_ids = set()
+    # Одна строка на сундук каталога (владелец 2026-12-10, как «Игроки» 2026-12-05): кривые написания
+    # одного сундука (окно игры открыто чуть не так) занимали по строке, и общий итог «Всего» считал
+    # сундук столько раз, сколько у него написаний. Видно написание самого свежего сундука; все
+    # написания уходят в raw_types — «Сохранить» заменяет словарь целиком, и не отправленное сайтом
+    # написание стёрлось бы из базы.
+    last_seen = dict((await db.execute(
+        select(Chest.chest_type_raw, func.max(Chest.collected_at))
+        .where(Chest.collector_id == collector.id)
+        .group_by(Chest.chest_type_raw)
+    )).all())
+    raws_by_catalog: dict[str, list] = {}
     for alias in aliases:
-        config = config_by_catalog_id.get(alias.catalog_id)
-        seen_catalog_ids.add(alias.catalog_id)
-        rows.append({
-            "raw_type": alias.raw_type, "catalog_id": alias.catalog_id,
-            "custom_name": config.custom_name if config else None,
-            "points": config.points if config else 0,
-            "is_in_pattern": config.is_in_pattern if config else False,
-            "quota_slot": config.quota_slot if config else None,
-            "total_ever": _total_ever_for_catalog(alias.catalog_id, aliases, raw_counts),
-        })
+        raws_by_catalog.setdefault(alias.catalog_id, []).append(alias.raw_type)
 
     # Авто-сопоставление нераспознанных строк (владелец 2026-09-25: загруженный пресет и
     # реально увиденные ботом сундуки не объединялись — пресет матчился только по
     # catalog_id, а у нераспознанных строк catalog_id всегда пуст). Точное совпадение
     # (без учёта регистра/пробелов по краям) с уже известным переводом эталонного типа
     # (_load_localization_lookup) — без внешнего переводчика, только локальная таблица.
-    # ДО цикла по "осиротевшим" конфигурациям ниже: иначе конфигурация без алиаса и
-    # только что найденная авто-связанная строка задвоились бы на один catalog_id.
     # Ничего не пишем в БД здесь (это GET) — реальную связь (alias) создаёт, как обычно,
     # «Сохранить» (POST /rows), когда в строке уже проставлен catalog_id.
+    # Без сундука каталога написание остаётся своей строкой: его привязывают по отдельности.
     mapped_raw_types = {a.raw_type for a in aliases}
-    unmapped = (await db.execute(
-        select(Chest.chest_type_raw).distinct()
-        .where(Chest.collector_id == collector.id)
-    )).scalars().all()
-    for raw_type in unmapped:
+    unmatched_raws = []
+    for raw_type in raw_counts:
         if raw_type in mapped_raw_types:
             continue
         matched_catalog_id = localization_lookup.get(raw_type.strip().lower()) if raw_type else None
         if matched_catalog_id:
-            config = config_by_catalog_id.get(matched_catalog_id)
-            seen_catalog_ids.add(matched_catalog_id)
-            rows.append({
-                "raw_type": raw_type, "catalog_id": matched_catalog_id,
-                "custom_name": config.custom_name if config else None,
-                "points": config.points if config else 0,
-                "is_in_pattern": config.is_in_pattern if config else False,
-                "quota_slot": config.quota_slot if config else None,
-                "total_ever": raw_counts.get(raw_type, 0),
-            })
+            raws_by_catalog.setdefault(matched_catalog_id, []).append(raw_type)
         else:
-            rows.append({"raw_type": raw_type, "catalog_id": None, "custom_name": None,
-                         "points": 0, "is_in_pattern": False, "quota_slot": None,
-                         "total_ever": raw_counts.get(raw_type, 0)})
+            unmatched_raws.append(raw_type)
+
+    rows = []
+    for catalog_id, raws in raws_by_catalog.items():
+        raws.sort(key=lambda r: (last_seen.get(r) is not None, last_seen.get(r) or datetime.min),
+                  reverse=True)
+        config = config_by_catalog_id.get(catalog_id)
+        rows.append({
+            "raw_type": raws[0], "raw_types": raws, "catalog_id": catalog_id,
+            "custom_name": config.custom_name if config else None,
+            "points": config.points if config else 0,
+            "is_in_pattern": config.is_in_pattern if config else False,
+            "quota_slot": config.quota_slot if config else None,
+            "total_ever": sum(raw_counts.get(r, 0) for r in raws),
+        })
+    for raw_type in unmatched_raws:
+        rows.append({"raw_type": raw_type, "raw_types": [raw_type], "catalog_id": None,
+                     "custom_name": None, "points": 0, "is_in_pattern": False, "quota_slot": None,
+                     "total_ever": raw_counts.get(raw_type, 0)})
 
     for config in configs:
-        if config.catalog_id in seen_catalog_ids:
+        if config.catalog_id in raws_by_catalog:
             continue
         rows.append({
-            "raw_type": None, "catalog_id": config.catalog_id,
+            "raw_type": None, "raw_types": [], "catalog_id": config.catalog_id,
             "custom_name": config.custom_name, "points": config.points,
             "is_in_pattern": config.is_in_pattern,
             "quota_slot": config.quota_slot,
-            "total_ever": _total_ever_for_catalog(config.catalog_id, aliases, raw_counts),
+            "total_ever": 0,
         })
 
     known_ids = await _load_known_catalog_ids(db)

@@ -830,10 +830,11 @@ async def test_get_chests_total_ever_sums_across_raw_aliases_sharing_catalog_id(
     rows = resp.json()["collectors"][0]["rows"]
 
     by_raw = {r["raw_type"]: r for r in rows}
-    # Both aliases pointing at "Yogwai" report the combined total (3 + 2 = 5),
-    # regardless of is_in_pattern/counts_toward_quota being False.
+    # Both aliases pointing at "Yogwai" are one row (latest spelling "Exan") with the combined
+    # total (3 + 2 = 5), regardless of is_in_pattern/counts_toward_quota being False.
+    assert "Yokai" not in by_raw
     assert by_raw["Exan"]["total_ever"] == 5
-    assert by_raw["Yokai"]["total_ever"] == 5
+    assert set(by_raw["Exan"]["raw_types"]) == {"Exan", "Yokai"}
     # Unmapped raw type reports just its own count
     assert by_raw["Mystery Box"]["total_ever"] == 1
 
@@ -1170,3 +1171,88 @@ async def test_player_hide_rejects_other_users_collector_and_empty_name(db_sessi
                                     json={"collector_slug": "mine-hide-slug", "canonical_name": "  "})
     assert r_other.status_code == 403
     assert r_empty.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_chest_rows_one_per_catalog_with_latest_spelling(db_session):
+    """Владелец 2026-12-10: кривые написания одного сундука (окно игры открыто чуть не так) занимали
+    по строке. Строка одна на сундук каталога, видно написание самого свежего сундука, остальные —
+    в raw_types, чтобы «Сохранить» отправил их обратно и словарь их не потерял."""
+    user, token = await _create_user_with_token(db_session)
+    collector = await _create_collector(db_session, user.id, slug="chest-one-row-slug")
+    now = datetime.utcnow()
+    for raw, hours in (("Epic Crypt", 50), ("Epic Cryp1", 1), ("Ep1c Crypt", 20)):
+        db_session.add(Chest(collector_id=collector.id, sender_raw="P1", sender_canonical="P1",
+                             chest_type_raw=raw, chest_type_canonical=raw,
+                             collected_at=now - timedelta(hours=hours)))
+        db_session.add(ChestTypeAlias(collector_id=collector.id, raw_type=raw,
+                                      catalog_id="Epic Crypt 30"))
+    # написание в словаре без единого сундука — тоже в списке, но не «последнее»
+    db_session.add(ChestTypeAlias(collector_id=collector.id, raw_type="Epik Crypt old",
+                                  catalog_id="Epic Crypt 30"))
+    db_session.add(ChestConfiguration(collector_id=collector.id, catalog_id="Epic Crypt 30",
+                                      points=80, is_in_pattern=True))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/web/dashboard/chests",
+                                headers={"Authorization": f"Bearer {token}"})
+    rows = resp.json()["collectors"][0]["rows"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["catalog_id"] == "Epic Crypt 30"
+    assert row["raw_type"] == "Epic Cryp1"
+    assert row["raw_types"][0] == "Epic Cryp1"
+    assert set(row["raw_types"]) == {"Epic Crypt", "Epic Cryp1", "Ep1c Crypt", "Epik Crypt old"}
+    assert row["points"] == 80
+    assert row["total_ever"] == 3
+
+
+@pytest.mark.asyncio
+async def test_chest_rows_auto_matched_spelling_joins_existing_catalog_row(db_session):
+    """Нераспознанное написание, которое по таблице переводов само узналось как уже заведённый
+    сундук, — не отдельная строка, а ещё одно написание той же строки."""
+    user, token = await _create_user_with_token(db_session)
+    collector = await _create_collector(db_session, user.id, slug="chest-join-slug", language="ru")
+    db_session.add(ChestLocalization(canonical_type="Epic Fire Hydra", language="ru",
+                                     display_text="Эпическая Огненная Гидра"))
+    db_session.add(ChestTypeAlias(collector_id=collector.id, raw_type="Эпическая Огнeнная Гидра",
+                                  catalog_id="Epic Fire Hydra"))
+    db_session.add(ChestConfiguration(collector_id=collector.id, catalog_id="Epic Fire Hydra",
+                                      points=65, is_in_pattern=True))
+    now = datetime.utcnow()
+    for raw, hours in (("Эпическая Огнeнная Гидра", 5), ("Эпическая Огненная Гидра", 1)):
+        db_session.add(Chest(collector_id=collector.id, sender_raw="P1", sender_canonical="P1",
+                             chest_type_raw=raw, chest_type_canonical=raw,
+                             collected_at=now - timedelta(hours=hours)))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/web/dashboard/chests",
+                                headers={"Authorization": f"Bearer {token}"})
+    rows = resp.json()["collectors"][0]["rows"]
+    assert len(rows) == 1
+    assert rows[0]["raw_type"] == "Эпическая Огненная Гидра"
+    assert set(rows[0]["raw_types"]) == {"Эпическая Огнeнная Гидра", "Эпическая Огненная Гидра"}
+    assert rows[0]["total_ever"] == 2
+
+
+@pytest.mark.asyncio
+async def test_chest_rows_unmapped_spellings_stay_separate(db_session):
+    """Написания без сундука из каталога — каждое своей строкой: иначе их нельзя привязать по отдельности."""
+    user, token = await _create_user_with_token(db_session)
+    collector = await _create_collector(db_session, user.id, slug="chest-sep-slug")
+    for raw in ("Mystery Box", "Mystery B0x"):
+        db_session.add(Chest(collector_id=collector.id, sender_raw="P1", sender_canonical="P1",
+                             chest_type_raw=raw, chest_type_canonical=raw,
+                             collected_at=datetime.utcnow() - timedelta(hours=1)))
+    db_session.add(ChestConfiguration(collector_id=collector.id, catalog_id="Common Crypt 5",
+                                      points=5, is_in_pattern=True))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/web/dashboard/chests",
+                                headers={"Authorization": f"Bearer {token}"})
+    rows = resp.json()["collectors"][0]["rows"]
+    assert sorted((r["raw_type"] or "", r["raw_types"]) for r in rows) == [
+        ("", []), ("Mystery B0x", ["Mystery B0x"]), ("Mystery Box", ["Mystery Box"])]

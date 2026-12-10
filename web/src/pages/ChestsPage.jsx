@@ -10,6 +10,7 @@ import MixerTab from '../components/MixerTab.jsx'
 import { suggestNames } from '../lib/nameSuggest.js'
 import { createKeyedGuard } from '../lib/keyedGuard.js'
 import { expandAliasRows } from '../lib/playerAliases.js'
+import { expandChestRows } from '../lib/chestRows.js'
 import { DEFAULT_SETTINGS } from '../lib/emcQuota.js'
 import { chestGroup, groupColor, isEmcId, isEpicCryptId } from '../lib/chestGroups.js'
 
@@ -451,7 +452,7 @@ export default function ChestsPage() {
   async function savePult(slug, personalOverride) {
     if (pultRowsDirty[slug]) {
       try {
-        await api.dashboardChestsSave(slug, rowsByCollector[slug])
+        await api.dashboardChestsSave(slug, expandChestRows(rowsByCollector[slug]))
         setPultRowsDirty(prev => ({ ...prev, [slug]: false }))
       } catch (e) { setMsg(e.message); return }
     }
@@ -460,7 +461,7 @@ export default function ChestsPage() {
 
   async function save(slug) {
     try {
-      await api.dashboardChestsSave(slug, rowsByCollector[slug])
+      await api.dashboardChestsSave(slug, expandChestRows(rowsByCollector[slug]))
       setMsg(cx.saved)
       await refresh()
     } catch (e) { setMsg(e.message) }
