@@ -210,8 +210,7 @@ export default function ChestSummaryPage({ neutral = false }) {
   ]
   const hasSeasonTargets = targetParts.length > 0
 
-  // Вкладки на «Текущем сезоне» — под строкой кнопок, прямо над таблицей (владелец 2026-12-10);
-  // на остальных вкладках строки кнопок нет, вкладки стоят на прежнем месте.
+  // Вкладки — внизу, под таблицей (владелец 2026-12-10): таблица начинается сразу под шапкой.
   const tabsNode = (
       <div className="chest-tabs chest-tabs--pill">
         <button
@@ -343,8 +342,6 @@ export default function ChestSummaryPage({ neutral = false }) {
 
       <div className="public-summary-divider" />
 
-      {tab !== 'current' && tabsNode}
-
       {tab === 'emc' && emcQuota && <EmcQuotaPublic model={emcQuota.emc || {}} lang={lang} />}
       {tab === 'hero' && heroQuota && (
         <HeroPointsPublic model={heroQuota} emcModel={(targets.quotas || []).find(q => q.slot === 2)?.emc} players={data.players}
@@ -362,7 +359,6 @@ export default function ChestSummaryPage({ neutral = false }) {
             collectorSlug={internalSlug}
             lang={lang}
             allowPin={!editMode}
-            tabs={tabsNode}
             // «Войска» — рядом с «Герой» над таблицей (владелец 2026-09-28)
             editButton={
               <button
@@ -416,6 +412,8 @@ export default function ChestSummaryPage({ neutral = false }) {
           )}
         </div>
       )}
+
+      <div className="public-tabs-bottom">{tabsNode}</div>
     </div>
   )
 }

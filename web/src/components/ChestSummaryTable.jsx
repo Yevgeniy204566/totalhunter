@@ -427,7 +427,7 @@ const TABLE_TXT = {
         sortPct: 'Sort by performance: % of the own Hero norm', sortAbs: 'Sort by absolute value: highest numbers', abs: 'abs.', pctShort: '% of norm', heroCol: 'Hero', partialHint: 'Hero level not set — target is calculated for Hero 400' },
 }
 
-export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, players: rawPlayers, targets, editMode = false, collectorSlug, lang = 'en', editButton = null, allowPin = false, tabs = null }) {
+export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, players: rawPlayers, targets, editMode = false, collectorSlug, lang = 'en', editButton = null, allowPin = false }) {
   const tt = TABLE_TXT[lang] || TABLE_TXT.en
   const qLabel = useQuotaLabel(lang)
   const quotaCols = useMemo(() => quotaColumns(targets, tt.epic, chestTypeMeta), [targets, tt.epic, chestTypeMeta])
@@ -643,7 +643,6 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
           </button>
         )}
       </div>
-      {tabs}
       {allowPin && pinMode && <div className="public-pin-hint">{tt.pinHint}</div>}
       <HeroShieldDefs />
       <div
