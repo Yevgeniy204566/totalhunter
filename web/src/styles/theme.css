@@ -606,6 +606,8 @@ a:hover { color: var(--on-surface); }
 .public-table .public-num-cell  { left: 0;    width: 40px;  min-width: 40px;  text-align: center; }
 .public-table .public-hero-cell { left: 40px; width: 62px;  min-width: 62px;  text-align: center; padding-top: 2px; padding-bottom: 2px; }
 .public-table .public-name-cell { left: 102px; text-align: left; box-shadow: 6px 0 8px -6px rgba(0, 0, 0, 0.7); }
+/* «Герой» скрыт посетителем — закреплённое имя встаёт сразу за «#», без пустого места */
+.public-table--no-hero .public-name-cell { left: 40px; }
 .public-table td.public-num-cell, .public-table th.public-num-cell { text-align: center; }
 .public-table tbody tr:nth-child(even) td.public-num-cell,
 .public-table tbody tr:nth-child(even) td.public-hero-cell,

@@ -8,6 +8,7 @@ import { useQuotaLabel } from '../lib/quotaLabel.js'
 import {
   scoreOf, normAt, epicCountTotal, epicCryptsOf, emcQuotaTotal, DEFAULT_HERO,
 } from '../lib/heroQuota.js'
+import { countedChestsTotal } from '../lib/chestTotals.js'
 
 const RANKS = ['', 'Глава', 'Старший', 'Офицер', 'Ветеран', 'Рядовой']
 const TIERS = ['', '5', '6', '7', '8', '9']
@@ -417,16 +418,16 @@ export function sortPlayers(players, sort, chestTypes, quotaCols = []) {
 
 const TABLE_TXT = {
   ru: { total: 'Всего', player: 'Игрок', points: 'Очки', epic: 'Epic-склепы', avg: 'Среднее', rank: 'Звание', troops: 'Состав', hero: 'Герой',
-        hideAvg: 'Скрыть средние', showAvg: 'Показать средние',
+        hideAvg: 'Скрыть средние', showAvg: 'Показать средние', hideHero: 'Скрыть Героя', showHero: 'Показать Героя', totalChests: 'Сундуков в учёте',
         pinBtn: '📌 Это я', pinHint: 'Нажмите 📌 напротив своего имени — строка встанет первой. Повторное нажатие снимает закрепление.', saveError: 'Ошибка сохранения: ',
         sortPct: 'Сортировка по успеваемости: выполнение нормы своего Героя, %', sortAbs: 'Сортировка по абсолютному значению: максимум в числах', abs: 'абс.', pctShort: '% нормы', heroCol: 'Герой', partialHint: 'Уровень Героя не указан — цель посчитана по Герою 400' },
   en: { total: 'Total', player: 'Player', points: 'Points', epic: 'Epic Crypts', avg: 'Average', rank: 'Rank', troops: 'Troops', hero: 'Hero',
-        hideAvg: 'Hide averages', showAvg: 'Show averages',
+        hideAvg: 'Hide averages', showAvg: 'Show averages', hideHero: 'Hide Hero', showHero: 'Show Hero', totalChests: 'Chests counted',
         pinBtn: "📌 That's me", pinHint: 'Tap 📌 next to your name — your row moves to the top. Tap again to unpin.', saveError: 'Save error: ',
         sortPct: 'Sort by performance: % of the own Hero norm', sortAbs: 'Sort by absolute value: highest numbers', abs: 'abs.', pctShort: '% of norm', heroCol: 'Hero', partialHint: 'Hero level not set — target is calculated for Hero 400' },
 }
 
-export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, players: rawPlayers, targets, editMode = false, collectorSlug, lang = 'en', editButton = null, allowPin = false }) {
+export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, players: rawPlayers, targets, editMode = false, collectorSlug, lang = 'en', editButton = null, allowPin = false, tabs = null }) {
   const tt = TABLE_TXT[lang] || TABLE_TXT.en
   const qLabel = useQuotaLabel(lang)
   const quotaCols = useMemo(() => quotaColumns(targets, tt.epic, chestTypeMeta), [targets, tt.epic, chestTypeMeta])
@@ -522,6 +523,19 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
     })
   }
 
+  // Столбец «Герой» каждый посетитель скрывает сам (владелец 2026-12-10: часть кланов уровни Героев не
+  // заполняет — в столбце одни прочерки); выбор помнится в этом браузере, как у средних.
+  const [showHero, setShowHero] = useState(() => {
+    try { return localStorage.getItem('chestShowHero') !== '0' } catch { return true }
+  })
+  function toggleHero() {
+    setShowHero(v => {
+      try { localStorage.setItem('chestShowHero', v ? '0' : '1') } catch { /* приватный режим */ }
+      return !v
+    })
+  }
+  const chestsTotal = useMemo(() => countedChestsTotal(rawPlayers, chestTypes), [rawPlayers, chestTypes])
+
   // «Это я» (владелец 2026-11-14): режим булавок + закреплённый игрок, помнится в этом браузере.
   const [pinMode, setPinMode] = useState(false)
   const [pinned, setPinned] = useState(() => (allowPin ? loadPinned(collectorSlug) : null))
@@ -610,10 +624,17 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
 
   return (
     <>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', margin: '0 0 6px' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', rowGap: 6, margin: '0 0 6px' }}>
+        {/* Итог сундуков, которые клан считает, — перед «Войска» (владелец 2026-12-10) */}
+        <span className="public-season-badge" style={{ marginRight: 8 }}>
+          {tt.totalChests}: <b translate="no" className="public-target-num notranslate">{chestsTotal.toLocaleString('ru-RU')}</b>
+        </span>
         {editButton}
         <button type="button" className="public-avg-toggle" onClick={toggleAvg}>
           {showAvg ? tt.hideAvg : tt.showAvg}
+        </button>
+        <button type="button" className="public-avg-toggle" style={{ marginLeft: 8 }} onClick={toggleHero}>
+          {showHero ? tt.hideHero : tt.showHero}
         </button>
         {allowPin && (
           <button type="button" className={`public-pin-toggle${pinMode ? ' public-pin-toggle--on' : ''}`}
@@ -622,6 +643,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
           </button>
         )}
       </div>
+      {tabs}
       {allowPin && pinMode && <div className="public-pin-hint">{tt.pinHint}</div>}
       <HeroShieldDefs />
       <div
@@ -633,10 +655,10 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
       </div>
 
       <div className="public-table-wrap" ref={tableWrapRef} onScroll={syncTopScrollFromTable}>
-        <table className={`public-table${groupRuns ? ' public-table--grouped' : ''}`}>
+        <table className={`public-table${groupRuns ? ' public-table--grouped' : ''}${showHero ? '' : ' public-table--no-hero'}`}>
           <thead>
             {groupRuns && <tr className="public-group-row">
-              <th colSpan={3 + (editMode ? 3 : 0) + (mainCols ? mainCols.length : 1 + quotaCols.length)} className="public-group-lead"></th>
+              <th colSpan={(showHero ? 3 : 2) + (editMode ? 3 : 0) + (mainCols ? mainCols.length : 1 + quotaCols.length)} className="public-group-lead"></th>
               {groupRuns.map((r, k) => r.group
                 ? <th key={k} colSpan={r.n} className="public-group-strip" translate="no"
                       style={paletteCss(r.group)}><span className="public-group-label">{groupTitle(r.group, lang, r.n === 1)}</span></th>
@@ -644,7 +666,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
             </tr>}
             {showAvg && <tr className="public-avg-row">
               <th></th>
-              <th></th>
+              {showHero && <th></th>}
               <th>{tt.avg}</th>
               {editMode && <th></th>}
               {editMode && <th></th>}
@@ -665,7 +687,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
             </tr>}
             <tr className={showAvg ? 'public-head-row' : 'public-head-plain'}>
               <th className="public-num-cell">#</th>
-              <th className="public-sortable public-hero-cell" onClick={() => toggleSort('hero')}>{tt.heroCol}{sortMark('hero')}</th>
+              {showHero && <th className="public-sortable public-hero-cell" onClick={() => toggleSort('hero')}>{tt.heroCol}{sortMark('hero')}</th>}
               <th className="public-sortable public-name-cell" onClick={() => toggleSort('name')}>{tt.player}{sortMark('name')}</th>
               {editMode && <th>{tt.rank}</th>}
               {editMode && <th>{tt.troops}</th>}
@@ -711,7 +733,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
                 <tr key={p.name}>
                   <td className={`public-num-cell${allowPin && pinMode ? ' public-num-cell--pin' : ''}${isPinned ? ' public-num-cell--mine' : ''}`}
                       onClick={allowPin && pinMode ? () => togglePin(p.name) : undefined}>{rowIdx + 1}</td>
-                  <td className="public-hero-cell"><HeroShield level={p.hero_level} /></td>
+                  {showHero && <td className="public-hero-cell"><HeroShield level={p.hero_level} /></td>}
                   <td title={p.name} translate="no" className="notranslate public-name-cell">
                     {renderPlayerName(p, nameTargets)}
                   </td>

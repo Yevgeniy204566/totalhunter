@@ -210,6 +210,41 @@ export default function ChestSummaryPage({ neutral = false }) {
   ]
   const hasSeasonTargets = targetParts.length > 0
 
+  // Вкладки на «Текущем сезоне» — под строкой кнопок, прямо над таблицей (владелец 2026-12-10);
+  // на остальных вкладках строки кнопок нет, вкладки стоят на прежнем месте.
+  const tabsNode = (
+      <div className="chest-tabs chest-tabs--pill">
+        <button
+          className={`chest-tab chest-tab--pill ${tab === 'current' ? 'chest-tab--active' : ''}`}
+          onClick={() => setTab('current')}
+        >
+          {t.tabCurrent}
+        </button>
+        <button
+          className={`chest-tab chest-tab--pill ${tab === 'history' ? 'chest-tab--active' : ''}`}
+          onClick={() => setTab('history')}
+        >
+          {t.tabHistory}
+        </button>
+        {emcQuota && (
+          <button
+            className={`chest-tab chest-tab--pill ${tab === 'emc' ? 'chest-tab--active' : ''}`}
+            onClick={() => setTab('emc')}
+          >
+            {t.tabEmc}
+          </button>
+        )}
+        {heroQuota && (
+          <button
+            className={`chest-tab chest-tab--pill ${tab === 'hero' ? 'chest-tab--active' : ''}`}
+            onClick={() => setTab('hero')}
+          >
+            {t.tabHero}
+          </button>
+        )}
+      </div>
+  )
+
   return (
     <div className="page-content public-summary-page">
       {/* Переход на лендинг — тот же логотип, что в шапке кабинета (владелец 2026-09-26) */}
@@ -308,36 +343,7 @@ export default function ChestSummaryPage({ neutral = false }) {
 
       <div className="public-summary-divider" />
 
-      <div className="chest-tabs chest-tabs--pill">
-        <button
-          className={`chest-tab chest-tab--pill ${tab === 'current' ? 'chest-tab--active' : ''}`}
-          onClick={() => setTab('current')}
-        >
-          {t.tabCurrent}
-        </button>
-        <button
-          className={`chest-tab chest-tab--pill ${tab === 'history' ? 'chest-tab--active' : ''}`}
-          onClick={() => setTab('history')}
-        >
-          {t.tabHistory}
-        </button>
-        {emcQuota && (
-          <button
-            className={`chest-tab chest-tab--pill ${tab === 'emc' ? 'chest-tab--active' : ''}`}
-            onClick={() => setTab('emc')}
-          >
-            {t.tabEmc}
-          </button>
-        )}
-        {heroQuota && (
-          <button
-            className={`chest-tab chest-tab--pill ${tab === 'hero' ? 'chest-tab--active' : ''}`}
-            onClick={() => setTab('hero')}
-          >
-            {t.tabHero}
-          </button>
-        )}
-      </div>
+      {tab !== 'current' && tabsNode}
 
       {tab === 'emc' && emcQuota && <EmcQuotaPublic model={emcQuota.emc || {}} lang={lang} />}
       {tab === 'hero' && heroQuota && (
@@ -356,6 +362,7 @@ export default function ChestSummaryPage({ neutral = false }) {
             collectorSlug={internalSlug}
             lang={lang}
             allowPin={!editMode}
+            tabs={tabsNode}
             // «Войска» — рядом с «Герой» над таблицей (владелец 2026-09-28)
             editButton={
               <button
