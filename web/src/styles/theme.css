@@ -717,11 +717,13 @@ a:hover { color: var(--on-surface); }
 .public-table--grouped thead tr.public-avg-row th { top: var(--strip-h); }
 .public-table--grouped thead tr.public-head-row th { top: calc(var(--strip-h) + 30px); }
 .public-sortable { cursor: pointer; user-select: none; white-space: nowrap; }
-.public-avg-toggle, .public-lang-toggle {
+.public-avg-toggle, .public-lang-toggle, .public-hero-toggle {
   font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
   background: var(--elevated); color: var(--on-surface); border: 1px solid var(--outline);
 }
-.public-avg-toggle:hover, .public-lang-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.public-hero-toggle { margin-left: 8px; }
+.public-toolbar-break { display: none; }
+.public-avg-toggle:hover, .public-lang-toggle:hover, .public-hero-toggle:hover { border-color: var(--accent); color: var(--accent); }
 .public-pin-toggle {
   font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer; margin-left: 8px;
   background: var(--elevated); color: var(--on-surface); border: 1px solid var(--outline);

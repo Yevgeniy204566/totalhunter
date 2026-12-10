@@ -255,6 +255,9 @@
   /* Средние на телефоне не показываем совсем — мешают (владелец 2026-09-26) */
   .public-avg-toggle,
   .public-table thead tr.public-avg-row { display: none !important; }
+  /* итог сундуков — своей строкой, кнопки «Войска / Герой / Это я» — строкой под ним (владелец 2026-12-10) */
+  .public-toolbar-break { display: block; flex-basis: 100%; height: 0; }
+  .public-hero-toggle { margin-left: 0 !important; }  /* «средних» на телефоне нет — отступ даёт «Войска» */
   .public-table thead tr.public-head-row th { top: 0 !important; }
   /* полоска групп (2026-11-07): мельче, строка заголовков закреплена под ней */
   .public-table--grouped { --strip-h: 16px; }

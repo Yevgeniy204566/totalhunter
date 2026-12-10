@@ -629,11 +629,13 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
         <span className="public-season-badge" style={{ marginRight: 8 }}>
           {tt.totalChests}: <b translate="no" className="public-target-num notranslate">{chestsTotal.toLocaleString('ru-RU')}</b>
         </span>
+        {/* на телефоне итог — своей строкой, кнопки — ровной строкой под ним */}
+        <span className="public-toolbar-break" />
         {editButton}
         <button type="button" className="public-avg-toggle" onClick={toggleAvg}>
           {showAvg ? tt.hideAvg : tt.showAvg}
         </button>
-        <button type="button" className="public-avg-toggle" style={{ marginLeft: 8 }} onClick={toggleHero}>
+        <button type="button" className="public-hero-toggle" onClick={toggleHero}>
           {showHero ? tt.hideHero : tt.showHero}
         </button>
         {allowPin && (
