@@ -257,6 +257,9 @@
   .public-table thead tr.public-avg-row { display: none !important; }
   /* итог сундуков — своей строкой, кнопки «Войска / Герой / Это я» — строкой под ним (владелец 2026-12-10) */
   .public-toolbar-break { display: block; flex-basis: 100%; height: 0; }
+  /* вкладки под таблицей — 2×2, «Нормы по Герою» не обрезается справа */
+  .public-tabs-bottom .chest-tabs--pill { display: grid; grid-template-columns: 1fr 1fr; border-radius: 18px; }
+  .public-tabs-bottom .chest-tab--pill { padding: 10px 8px; }
   .public-hero-toggle { margin-left: 0 !important; }  /* «средних» на телефоне нет — отступ даёт «Войска» */
   .public-table thead tr.public-head-row th { top: 0 !important; }
   /* полоска групп (2026-11-07): мельче, строка заголовков закреплена под ней */
