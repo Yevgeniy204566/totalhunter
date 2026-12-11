@@ -418,7 +418,7 @@ export function sortPlayers(players, sort, chestTypes, quotaCols = []) {
 
 const TABLE_TXT = {
   ru: { total: 'Всего', player: 'Игрок', points: 'Очки', epic: 'Epic-склепы', avg: 'Среднее', rank: 'Звание', troops: 'Состав', hero: 'Герой',
-        hideAvg: 'Скрыть средние', showAvg: 'Показать средние', hideHero: 'Скрыть Героя', showHero: 'Показать Героя', totalChests: 'Сундуков в учёте',
+        hideAvg: 'Скрыть средние', showAvg: 'Показать средние', hideHero: 'Скрыть Героя', showHero: 'Показать Героя', totalChests: 'Сундуков',
         pinBtn: '📌 Это я', pinHint: 'Нажмите 📌 напротив своего имени — строка встанет первой. Повторное нажатие снимает закрепление.', saveError: 'Ошибка сохранения: ',
         sortPct: 'Сортировка по успеваемости: выполнение нормы своего Героя, %', sortAbs: 'Сортировка по абсолютному значению: максимум в числах', abs: 'абс.', pctShort: '% нормы', heroCol: 'Герой', partialHint: 'Уровень Героя не указан — цель посчитана по Герою 400' },
   en: { total: 'Total', player: 'Player', points: 'Points', epic: 'Epic Crypts', avg: 'Average', rank: 'Rank', troops: 'Troops', hero: 'Hero',
