@@ -41,6 +41,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBasic, HTTPBasicCredentials, HTTPBearer
 from sqlalchemy import Integer, case, func, select, update, delete as sa_delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
@@ -163,10 +164,19 @@ async def _get_or_create_user(hwid: str, db: AsyncSession, ip: str | None = None
     result = await db.execute(select(User).where(User.hwid == hwid))
     user = result.scalar_one_or_none()
     if user is None:
-        user = User(hwid=hwid, ref_code=_generate_ref_code(), ip_address=ip)
-        db.add(user)
-        await db.flush()
-    elif ip and user.ip_address != ip:
+        # Бот на новом ПК шлёт два /check_auth одновременно: оба SELECT видят
+        # пустоту, второй INSERT падает на ix_users_hwid (500, 2026-12-11).
+        # Savepoint откатывает только неудачную вставку, транзакция запроса живёт.
+        try:
+            async with db.begin_nested():
+                user = User(hwid=hwid, ref_code=_generate_ref_code(), ip_address=ip)
+                db.add(user)
+                await db.flush()
+            return user
+        except IntegrityError:
+            result = await db.execute(select(User).where(User.hwid == hwid))
+            user = result.scalar_one()
+    if ip and user.ip_address != ip:
         user.ip_address = ip  # обновляем IP при каждом визите
     return user
 
