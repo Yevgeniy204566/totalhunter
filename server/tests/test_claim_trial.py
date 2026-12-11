@@ -117,3 +117,40 @@ async def test_check_auth_reports_trial_used_flag(db_session):
 
         after = await client.post("/check_auth", json={"hwid": "trialhwid0005e"})
         assert after.json()["trial_used"] is True
+
+
+@pytest.mark.asyncio
+async def test_claim_trial_refused_for_hwid_previously_linked(db_session):
+    """Возврат на прежний ПК (живой случай 2026-12-11, id 247): учётка ушла на
+    другой HWID, старый ПК заводит чистую запись через /check_auth — бонус
+    давать нельзя, этот компьютер уже был привязан к аккаунту."""
+    from models import HwidHistory
+    owner = await _create_user(db_session, "trialhwidNEW0006", trial_used=True)
+    db_session.add(HwidHistory(hwid="trialhwidOLD0006", user_id=owner.id))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        check = await client.post("/check_auth", json={"hwid": "trialhwidOLD0006"})
+        assert check.json()["trial_used"] is True  # кнопку бонуса бот не покажет
+        resp = await client.post("/claim_trial", json={"hwid": "trialhwidOLD0006"})
+
+    data = resp.json()
+    assert data["success"] is False
+    assert data["credits"] == 0
+
+
+@pytest.mark.asyncio
+async def test_claim_trial_refused_for_existing_row_with_linked_history(db_session):
+    """Запись уже существует с trial_used=False, но HWID есть в истории привязок
+    — проверка обязана стоять в самом /claim_trial, а не только при создании."""
+    from models import HwidHistory
+    owner = await _create_user(db_session, "trialhwidNEW0007", trial_used=True)
+    await _create_user(db_session, "trialhwidOLD0007")
+    db_session.add(HwidHistory(hwid="trialhwidOLD0007", user_id=owner.id))
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post("/claim_trial", json={"hwid": "trialhwidOLD0007"})
+
+    assert resp.json()["success"] is False
+    assert resp.json()["credits"] == 0

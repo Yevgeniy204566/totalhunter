@@ -167,9 +167,14 @@ async def _get_or_create_user(hwid: str, db: AsyncSession, ip: str | None = None
         # Бот на новом ПК шлёт два /check_auth одновременно: оба SELECT видят
         # пустоту, второй INSERT падает на ix_users_hwid (500, 2026-12-11).
         # Savepoint откатывает только неудачную вставку, транзакция запроса живёт.
+        # ПК, уже бывший привязанным к аккаунту, бонус получил — кнопку не показываем.
+        was_linked = (await db.execute(
+            select(HwidHistory.id).where(HwidHistory.hwid == hwid).limit(1)
+        )).scalar_one_or_none() is not None
         try:
             async with db.begin_nested():
-                user = User(hwid=hwid, ref_code=_generate_ref_code(), ip_address=ip)
+                user = User(hwid=hwid, ref_code=_generate_ref_code(), ip_address=ip,
+                            trial_used=was_linked)
                 db.add(user)
                 await db.flush()
             return user
@@ -392,7 +397,13 @@ async def claim_trial(req: HwidRequest, db: AsyncSession = Depends(get_db)):
     async with db.begin():
         await _get_or_create_user(req.hwid, db)  # авторегистрация, если это первый визит
 
-        row = (await db.execute(
+        # Возврат на прежний ПК (2026-12-11): учётка ушла на другой HWID, старый ПК
+        # заводит чистую запись — без этой проверки бонус выдавался бы повторно.
+        was_linked = (await db.execute(
+            select(HwidHistory.id).where(HwidHistory.hwid == req.hwid).limit(1)
+        )).scalar_one_or_none() is not None
+
+        row = None if was_linked else (await db.execute(
             update(User)
             .where(User.hwid == req.hwid, User.trial_used == False)
             .values(credits=User.credits + 300, trial_used=True)
