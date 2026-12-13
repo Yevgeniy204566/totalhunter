@@ -9,6 +9,7 @@ import {
   scoreOf, normAt, epicCountTotal, epicCryptsOf, emcQuotaTotal, DEFAULT_HERO,
 } from '../lib/heroQuota.js'
 import { countedChestsTotal } from '../lib/chestTotals.js'
+import { rankValue, rankClass } from '../lib/rankOrder.js'
 
 const RANKS = ['', 'Глава', 'Старший', 'Офицер', 'Ветеран', 'Рядовой']
 const TIERS = ['', '5', '6', '7', '8', '9']
@@ -395,6 +396,7 @@ export function sortPlayers(players, sort, chestTypes, quotaCols = []) {
   const value = p => sort.key === 'name' ? p.name.toLowerCase()
     : sort.key === 'points' ? p.points
     : sort.key === 'hero' ? (p.hero_level ?? -1)
+    : sort.key === 'rank' ? rankValue(p.rank)
     : qcol ? qcol.get(p)
     : (p.counts[sort.key] || 0)
   // Три главных столбца (владелец 2026-10-21): две сортировки — «успеваемость» (sort.mode 'pct': факт / цель
@@ -534,6 +536,18 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
       return !v
     })
   }
+  // Столбец «Звание» (владелец 2026-12-13): по умолчанию скрыт, включается кнопкой «Звание»; выбор помнится в браузере.
+  // В режиме «Войска» звание и так видно в выпадающем списке — второй столбец не показываем.
+  const [showRank, setShowRank] = useState(() => {
+    try { return localStorage.getItem('chestShowRank') === '1' } catch { return false }
+  })
+  function toggleRank() {
+    setShowRank(v => {
+      try { localStorage.setItem('chestShowRank', v ? '0' : '1') } catch { /* приватный режим */ }
+      return !v
+    })
+  }
+  const rankCol = showRank && !editMode
   const chestsTotal = useMemo(() => countedChestsTotal(rawPlayers, chestTypes), [rawPlayers, chestTypes])
 
   // «Это я» (владелец 2026-11-14): режим булавок + закреплённый игрок, помнится в этом браузере.
@@ -638,6 +652,10 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
         <button type="button" className="public-hero-toggle" onClick={toggleHero}>
           {showHero ? tt.hideHero : tt.showHero}
         </button>
+        <button type="button" className={`public-rank-toggle${showRank ? ' public-rank-toggle--on' : ''}`}
+                aria-pressed={showRank} onClick={toggleRank}>
+          {tt.rank}
+        </button>
         {allowPin && (
           <button type="button" className={`public-pin-toggle${pinMode ? ' public-pin-toggle--on' : ''}`}
                   aria-pressed={pinMode} onClick={() => setPinMode(v => !v)}>
@@ -659,7 +677,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
         <table className={`public-table${groupRuns ? ' public-table--grouped' : ''}${showHero ? '' : ' public-table--no-hero'}`}>
           <thead>
             {groupRuns && <tr className="public-group-row">
-              <th colSpan={(showHero ? 3 : 2) + (editMode ? 3 : 0) + (mainCols ? mainCols.length : 1 + quotaCols.length)} className="public-group-lead"></th>
+              <th colSpan={(showHero ? 3 : 2) + (rankCol ? 1 : 0) + (editMode ? 3 : 0) + (mainCols ? mainCols.length : 1 + quotaCols.length)} className="public-group-lead"></th>
               {groupRuns.map((r, k) => r.group
                 ? <th key={k} colSpan={r.n} className="public-group-strip" translate="no"
                       style={paletteCss(r.group)}><span className="public-group-label">{groupTitle(r.group, lang, r.n === 1)}</span></th>
@@ -669,6 +687,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
               <th></th>
               {showHero && <th></th>}
               <th>{tt.avg}</th>
+              {rankCol && <th></th>}
               {editMode && <th></th>}
               {editMode && <th></th>}
               {editMode && <th></th>}
@@ -690,6 +709,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
               <th className="public-num-cell">#</th>
               {showHero && <th className="public-sortable public-hero-cell" onClick={() => toggleSort('hero')}>{tt.heroCol}{sortMark('hero')}</th>}
               <th className="public-sortable public-name-cell" onClick={() => toggleSort('name')}>{tt.player}{sortMark('name')}</th>
+              {rankCol && <th className="public-sortable public-rank-cell" onClick={() => toggleSort('rank')}>{tt.rank}{sortMark('rank')}</th>}
               {editMode && <th>{tt.rank}</th>}
               {editMode && <th>{tt.troops}</th>}
               {editMode && <th></th>}
@@ -738,6 +758,13 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
                   <td title={p.name} translate="no" className="notranslate public-name-cell">
                     {renderPlayerName(p, nameTargets)}
                   </td>
+                  {rankCol && (
+                    <td className="public-rank-cell">
+                      {rankClass(p.rank)
+                        ? <span className={`public-rank ${rankClass(p.rank)}`}>{p.rank}</span>
+                        : <span className="public-cell-zero">—</span>}
+                    </td>
+                  )}
                   {editMode && (
                     <td>
                       <select

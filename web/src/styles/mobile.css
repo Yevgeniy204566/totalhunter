@@ -327,6 +327,8 @@
   /* Имена игроков крупнее чисел (владелец 2026-11-01): база имени 12px при числах 9px (было 11/8). Размеры в ячейках
      «Очки/Склепы/EM» заданы прямо в разметке (14/12/16px) — перебиваем, иначе числа выходили крупнее имён. */
   .public-table { --public-name-base: 12px; }
+  /* плашка звания (2026-12-13) — шрифтом чисел, тонкая: строка не становится выше */
+  .public-table .public-rank { font-size: 9px; padding: 1px 6px; }
   .public-table .public-bar-top, .public-table .public-bar-pct,
   .public-table .public-epic-cell div, .public-table .public-points-cell div { font-size: 9px !important; }
   /* Зум пальцами не блокируем (владелец 2026-10-24) */

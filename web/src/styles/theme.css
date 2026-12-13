@@ -729,6 +729,22 @@ a:hover { color: var(--on-surface); }
   background: var(--elevated); color: var(--on-surface); border: 1px solid var(--outline);
 }
 .public-pin-toggle:hover, .public-pin-toggle--on { border-color: var(--accent); color: var(--accent); }
+/* «Звание» (владелец 2026-12-13): кнопка-переключатель как «Это я»; плашка звания — мягкий фон + цветной текст */
+.public-rank-toggle {
+  font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer; margin-left: 8px;
+  background: var(--elevated); color: var(--on-surface); border: 1px solid var(--outline);
+}
+.public-rank-toggle:hover, .public-rank-toggle--on { border-color: var(--accent); color: var(--accent); }
+.public-table .public-rank-cell { text-align: center; white-space: nowrap; }
+.public-rank {
+  display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+}
+.public-rank--leader  { color: #f0c75e; background: rgba(240, 199, 94, 0.14); }
+.public-rank--senior  { color: #c4a7f5; background: rgba(196, 167, 245, 0.14); }
+.public-rank--officer { color: #8cb8f5; background: rgba(140, 184, 245, 0.14); }
+.public-rank--veteran { color: #96d6a0; background: rgba(150, 214, 160, 0.14); }
+.public-rank--private { color: #a8adbd; background: rgba(168, 173, 189, 0.12); }
 .public-pin-hint { font-size: 14px; color: var(--on-surface2); margin: 0 0 6px; text-align: right; }
 /* «Это я»: булавка рисуется ПОВЕРХ номера (номер остаётся в ячейке прозрачным) — размеры ячеек не меняются
    (запрет 2026-10-26). Закреплённая строка помечена полоской внутри ячейки (inset, без влияния на размеры). */
