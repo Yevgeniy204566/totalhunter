@@ -104,3 +104,15 @@ async def test_timed_close_schedules_report_with_closed_season(db_session, monke
     clan, (summary, p_start, p_end, quotas) = calls[0]
     assert clan == "ELDORADO" and "players" in summary
     assert (p_start, p_end, quotas) == (start, end, QUOTAS)
+
+
+def test_veterans_and_privates_excluded_from_prizes_and_debtors():
+    summary = {"players": [
+        dict(_p("Vet", 2000, 0), rank="Ветеран"), dict(_p("Pvt", 1900, 10), rank="Рядовой"),
+        dict(_p("Off", 1000, 50), rank="Офицер"), dict(_p("Head", 900, 300), rank="Глава"),
+        dict(_p("Sen", 800, 250), rank="Старший"), dict(_p("NoRank", 700, 100), rank=None),
+    ]}
+    rows = build_report_rows("229", "ELDORADO", START, END, summary, QUOTAS)
+    h = _find(rows, "Место")
+    assert [r[1] for r in rows[h + 1:h + 4]] == ["Off", "Head", "Sen"]
+    assert [r[1] for r in rows[_find(rows, "№") + 1:]] == ["Off", "NoRank"]

@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 REPORT_CLANS = {("229", "eldorado")}          # (королевство, клан) — только основная таблица (адрес 1)
 DEBT_PER_CRYPT_MLN = 10
 PRIZE_SHARES = ["50%", "30%", "20%"]
+EXCLUDED_RANKS = {"Ветеран", "Рядовой"}      # звания из выпадающего списка публичной страницы
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
@@ -54,13 +55,16 @@ def _epic_norm(quotas) -> int:
 def build_report_rows(kingdom, clan, period_start, period_end, summary, quotas) -> list[list]:
     """Строки листа сверху вниз. Даты сезона — время клана (так они хранятся у сборщика)."""
     norm = _epic_norm(quotas)
-    players = sorted(summary.get("players") or [], key=lambda p: -(p.get("points") or 0))
+    # Ветераны и рядовые не участвуют ни в призах, ни в штрафах; без звания — обычный участник
+    players = sorted((p for p in summary.get("players") or [] if p.get("rank") not in EXCLUDED_RANKS),
+                     key=lambda p: -(p.get("points") or 0))
     epic = lambda p: int((p.get("quotas") or {}).get("1") or 0)
 
     rows: list[list] = [
         [f"{clan} ({kingdom}) — итоги сезона {period_start:%d.%m.%Y} – {period_end:%d.%m.%Y}"],
         [f"Норма эпических склепов: {norm}. Долг — {DEBT_PER_CRYPT_MLN} млн серебра за каждый недобранный "
-         f"склеп. Удалите строки мультов — общий долг и призы пересчитаются. Доли призов можно менять."],
+         f"склеп. Ветераны и рядовые не учитываются. Удалите строки мультов — общий долг и призы "
+         f"пересчитаются. Доли призов можно менять."],
         [],
         ["Призовые места"],
         ["Место", "Игрок", "Очки", "Сундуков", "Эпических склепов", "Доля", "Приз, млн серебра"],
