@@ -58,15 +58,16 @@ function remainingMillis(periodEndIso, offsetMinutes) {
   return periodEndMillis - clanNowMillis
 }
 
-// Цвет таймера (владелец 2026-10-26): пока до конца сезона больше 3 дней — обычный синий; за 3 дня плавно (в RGB, через
-// фиолетовый) переходит к красному, к концу сезона становится красным
+// Цвет таймера: пока до конца сезона больше 3 дней — обычный синий (цвет плашки). За 3 дня сразу розовый и дальше
+// всё краснее, к концу сезона — красный (владелец 2026-12-13: раньше переход шёл от синего, и красным таймер был
+// лишь последние часы — игроки не успевали заметить, что пора добирать норму).
 const WARN_MS = 3 * 24 * 3600 * 1000
-const TIMER_BLUE = [61, 127, 255]
+const TIMER_PINK = [249, 168, 212]
 const TIMER_RED = [239, 68, 68]
 function timerColor(remaining) {
   if (remaining >= WARN_MS) return null
   const k = Math.min(1, Math.max(0, 1 - remaining / WARN_MS)) // 0 — осталось 3 дня, 1 — время вышло
-  const c = TIMER_BLUE.map((v, i) => Math.round(v + (TIMER_RED[i] - v) * k))
+  const c = TIMER_PINK.map((v, i) => Math.round(v + (TIMER_RED[i] - v) * k))
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`
 }
 
