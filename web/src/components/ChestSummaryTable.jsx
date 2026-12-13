@@ -420,11 +420,11 @@ export function sortPlayers(players, sort, chestTypes, quotaCols = []) {
 
 const TABLE_TXT = {
   ru: { total: 'Всего', player: 'Игрок', points: 'Очки', epic: 'Epic-склепы', avg: 'Среднее', rank: 'Звание', troops: 'Состав', hero: 'Герой',
-        hideAvg: 'Скрыть средние', showAvg: 'Показать средние', hideHero: 'Скрыть Героя', showHero: 'Показать Героя', totalChests: 'Сундуков',
+        hideAvg: 'Скрыть средние', showAvg: 'Показать средние', totalChests: 'Сундуков',
         pinBtn: '📌 Это я', pinHint: 'Нажмите 📌 напротив своего имени — строка встанет первой. Повторное нажатие снимает закрепление.', saveError: 'Ошибка сохранения: ',
         sortPct: 'Сортировка по успеваемости: выполнение нормы своего Героя, %', sortAbs: 'Сортировка по абсолютному значению: максимум в числах', abs: 'абс.', pctShort: '% нормы', heroCol: 'Герой', partialHint: 'Уровень Героя не указан — цель посчитана по Герою 400' },
   en: { total: 'Total', player: 'Player', points: 'Points', epic: 'Epic Crypts', avg: 'Average', rank: 'Rank', troops: 'Troops', hero: 'Hero',
-        hideAvg: 'Hide averages', showAvg: 'Show averages', hideHero: 'Hide Hero', showHero: 'Show Hero', totalChests: 'Chests counted',
+        hideAvg: 'Hide averages', showAvg: 'Show averages', totalChests: 'Chests counted',
         pinBtn: "📌 That's me", pinHint: 'Tap 📌 next to your name — your row moves to the top. Tap again to unpin.', saveError: 'Save error: ',
         sortPct: 'Sort by performance: % of the own Hero norm', sortAbs: 'Sort by absolute value: highest numbers', abs: 'abs.', pctShort: '% of norm', heroCol: 'Hero', partialHint: 'Hero level not set — target is calculated for Hero 400' },
 }
@@ -640,7 +640,7 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
     <>
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', rowGap: 6, margin: '0 0 6px' }}>
         {/* Итог сундуков, которые клан считает, — перед «Войска» (владелец 2026-12-10) */}
-        <span className="public-season-badge" style={{ marginRight: 8 }}>
+        <span className="public-season-badge public-chests-total" style={{ marginRight: 8 }}>
           {tt.totalChests}: <b translate="no" className="public-target-num notranslate">{chestsTotal.toLocaleString('ru-RU')}</b>
         </span>
         {/* на телефоне итог — своей строкой, кнопки — ровной строкой под ним */}
@@ -649,8 +649,10 @@ export default function ChestSummaryTable({ chestTypes, chestTypeMeta = null, pl
         <button type="button" className="public-avg-toggle" onClick={toggleAvg}>
           {showAvg ? tt.hideAvg : tt.showAvg}
         </button>
-        <button type="button" className="public-hero-toggle" onClick={toggleHero}>
-          {showHero ? tt.hideHero : tt.showHero}
+        {/* «Герой» — переключатель, как «Звание» (владелец 2026-12-13): короткая надпись, все кнопки в один ряд на телефоне */}
+        <button type="button" className={`public-hero-toggle${showHero ? ' public-hero-toggle--on' : ''}`}
+                aria-pressed={showHero} onClick={toggleHero}>
+          {tt.heroCol}
         </button>
         <button type="button" className={`public-rank-toggle${showRank ? ' public-rank-toggle--on' : ''}`}
                 aria-pressed={showRank} onClick={toggleRank}>

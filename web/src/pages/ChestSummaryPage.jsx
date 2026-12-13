@@ -247,7 +247,8 @@ export default function ChestSummaryPage({ neutral = false }) {
   return (
     <div className="page-content public-summary-page">
       {/* Переход на лендинг — тот же логотип, что в шапке кабинета (владелец 2026-09-26) */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: neutral ? 'flex-end' : 'space-between', marginBottom: 12 }}>
+      {/* Логотип, название клана и язык — одной строкой (владелец 2026-12-13): отдельная строка под кнопкой языка съедала место */}
+      <div className="public-head-line">
         {!neutral && (
         <Link to="/" translate="no" className="notranslate" style={{
           display: 'inline-flex', alignItems: 'center', gap: 10,
@@ -258,15 +259,15 @@ export default function ChestSummaryPage({ neutral = false }) {
           <span className="header-logo-text" style={{ color: 'var(--on-surface)' }}>Hunter</span>
         </Link>
         )}
+        <h1 className="public-summary-title notranslate" translate="no">
+          {/* «ELDORADO 229» — клан, затем королевство, без «/» (владелец 2026-09-26) */}
+          <span className="public-clan-label">{data.clan}</span>
+          <span className="public-kingdom-label" style={{ marginLeft: '0.35em' }}>{data.kingdom}</span>
+        </h1>
         <button type="button" className="public-lang-toggle notranslate" translate="no" onClick={toggleLang}>
           {lang === 'ru' ? 'EN' : 'RU'}
         </button>
       </div>
-      <h1 className="public-summary-title notranslate" translate="no">
-        {/* «ELDORADO 229» — клан, затем королевство, без «/» (владелец 2026-09-26) */}
-        <span className="public-clan-label">{data.clan}</span>
-        <span className="public-kingdom-label" style={{ marginLeft: '0.35em' }}>{data.kingdom}</span>
-      </h1>
 
       {data.stopped_at && (
         <div style={{

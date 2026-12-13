@@ -511,6 +511,9 @@ a:hover { color: var(--on-surface); }
 
 /* ── Public chest summary page — premium dark table ───────────── */
 .public-summary-title { margin-bottom: 4px; }
+.public-head-line { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.public-head-line .public-summary-title { flex: 1; margin: 0; min-width: 0; }
+.public-head-line .public-lang-toggle { flex: none; }
 .public-kingdom-label {
   font-size: 18px; font-weight: 500; color: var(--on-surface2); margin-right: 2px;
   vertical-align: middle;
@@ -723,7 +726,7 @@ a:hover { color: var(--on-surface); }
 }
 .public-hero-toggle { margin-left: 8px; }
 .public-toolbar-break { display: none; }
-.public-avg-toggle:hover, .public-lang-toggle:hover, .public-hero-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.public-hero-toggle--on, .public-avg-toggle:hover, .public-lang-toggle:hover, .public-hero-toggle:hover { border-color: var(--accent); color: var(--accent); }
 .public-pin-toggle {
   font-size: 14px; padding: 6px 14px; border-radius: 8px; cursor: pointer; margin-left: 8px;
   background: var(--elevated); color: var(--on-surface); border: 1px solid var(--outline);
