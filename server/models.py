@@ -787,3 +787,14 @@ class AncientEditor(Base):
     user_id      = Column(Integer, ForeignKey("users.id"), nullable=False)
     granted_at   = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
     expires_at   = Column(TIMESTAMP(timezone=True), nullable=False)
+
+
+class GoogleDriveToken(Base):
+    """Доступ сервера к Google Drive владельца (только файлы, созданные приложением) — для отчётов
+    сезона в Google-таблицу. Одна строка: подключение заново заменяет ключ."""
+    __tablename__ = "google_drive_tokens"
+
+    id            = Column(Integer, primary_key=True)
+    email         = Column(String(255), nullable=True)
+    refresh_token = Column(Text, nullable=False)
+    created_at    = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())

@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from chest_summary import enrich_with_profiles, pivot_summary, query_summary_rows, quota_slots_of, season_conditions, targets_of
 from database import AsyncSessionLocal
+import season_report
 from models import (
     AncientCalculation, AncientEditor, AncientInviteCode, AncientNameMapping,
     AncientRoster, Chest, ChestArchivedKey, ChestCollector, ChestConfiguration, ChestManager,
@@ -124,7 +125,7 @@ async def remove_archived_chests(db: AsyncSession, collector_id: int, in_season:
     await db.execute(delete(Chest).where(*where).execution_options(synchronize_session=False))
 
 
-async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
+async def archive_one(db: AsyncSession, collector: ChestCollector) -> tuple:
     period_start = collector.period_start
     period_end = collector.period_end
     duration = period_end - period_start
@@ -154,8 +155,10 @@ async def archive_one(db: AsyncSession, collector: ChestCollector) -> None:
         closed_at=boundary,   # отсюда начинается следующий сезон — без щели и без двойного счёта
     ))
     await remove_archived_chests(db, collector.id, in_season)
+    quotas = list(collector.quotas or [])
     collector.period_start = period_end
     collector.period_end = period_end + duration
+    return summary, period_start, period_end, quotas
 
 
 async def run_archive_tick(db: AsyncSession) -> int:
@@ -174,9 +177,11 @@ async def run_archive_tick(db: AsyncSession) -> int:
             for _ in range(MAX_CATCHUP_PERIODS):
                 # длительность ≤ 0 (кривые данные) не сдвигает период вперёд — повтор бессмыслен, ровно один шаг
                 positive = collector.period_end > collector.period_start
-                await archive_one(db, collector)
+                closed = await archive_one(db, collector)
                 await db.commit()
                 archived += 1
+                if closed:
+                    season_report.schedule_report(collector, *closed)
                 if not positive or not is_due(collector):
                     break
         except Exception:

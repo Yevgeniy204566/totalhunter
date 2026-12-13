@@ -10,7 +10,7 @@ and the global Chest Catalog/Localizations Sheets are untouched (see design doc)
 """
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -1038,10 +1038,15 @@ async def close_season_early(slug: str, user: User = Depends(get_web_user),
         summary_json=summary,
     ))
     await remove_archived_chests(db, collector.id, in_season)
+    season_start, quotas = collector.period_start, list(collector.quotas or [])
     collector.period_start = None
     collector.period_end = None
     collector.stopped_at = now
     await db.commit()
+    # даты сезона у сборщика — время клана, а now — UTC
+    import season_report
+    season_report.schedule_report(collector, summary, season_start,
+                                  now + timedelta(minutes=collector.timezone_offset_minutes or 0), quotas)
     return {"ok": True}
 
 

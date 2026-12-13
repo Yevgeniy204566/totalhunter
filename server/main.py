@@ -60,6 +60,7 @@ from chest_dashboard import router as chest_dashboard_router
 from ancients_dashboard import router as ancients_dashboard_router
 from ancients_public import router as ancients_public_router
 from tournaments import router as tournaments_router
+from season_report import router as season_report_router
 import chest_history
 import ancient_retention
 from schemas import (
@@ -124,6 +125,7 @@ app.include_router(chest_dashboard_router)
 app.include_router(ancients_dashboard_router)
 app.include_router(ancients_public_router)
 app.include_router(tournaments_router)
+app.include_router(season_report_router)
 
 
 @app.on_event("startup")
