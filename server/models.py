@@ -659,6 +659,21 @@ class ChestConfiguration(Base):
     counts_toward_quota = Column(Boolean, nullable=False, server_default=text("false"))
 
 
+class ChestSharedPreset(Base):
+    """Пресет учёта сундуков целиком (владелец 2026-12-16): копия методики клана — сундуки в учёте, очки, квоты,
+    цель, «Пульт». К ростеру не привязан: удаление клана пресет не трогает."""
+    __tablename__ = "chest_shared_presets"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_chest_shared_presets_user_name"),
+    )
+
+    id         = Column(Integer, primary_key=True)
+    user_id    = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name       = Column(String(60), nullable=False)
+    data       = Column(JSON, nullable=False)
+    updated_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
 class ChestTypeCatalog(Base):
     """Глобальная таблица очков: один сундук стоит разное количество очков в разных
     паттернах, общая для всех кланов (не per-collector)."""

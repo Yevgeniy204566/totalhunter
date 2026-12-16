@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, Fragment } from 'react'
 import { api } from '../api.js'
+import ChestPresetBar from '../components/ChestPresetBar.jsx'
 import { useLang } from '../lang.js'
 import { DASHBOARD as D_RU } from '../dashboard_content.js'
 import { DASHBOARD as D_EN } from '../dashboard_content.en.js'
@@ -310,6 +311,7 @@ export default function ChestsPage() {
   const [joinNick, setJoinNick] = useState('')
   const [confirmRemoveManager, setConfirmRemoveManager] = useState({})
   const [presets, setPresets] = useState(null)
+  const [fullPresets, setFullPresets] = useState(null) // пресеты учёта целиком: общие + свои
   const [presetChoiceByCollector, setPresetChoiceByCollector] = useState({})
   const [historyByCollector, setHistoryByCollector] = useState({})
   const [seasonDetailByCollector, setSeasonDetailByCollector] = useState({})
@@ -393,6 +395,16 @@ export default function ChestsPage() {
   }
   useEffect(() => { refresh() }, [])
   useEffect(() => { api.dashboardChestsPresets().then(setPresets).catch(() => {}) }, [])
+  const refreshFullPresets = () => api.chestPresetList().then(setFullPresets).catch(() => {})
+  useEffect(() => { refreshFullPresets() }, [])
+
+  // Есть ли в кабинете клана правки учёта, ещё не отправленные на сервер
+  function hasUnsavedAccounting(collector) {
+    const s = seasonByCollector[collector.slug]
+    return rowsByCollector[collector.slug] !== collector.rows
+      || mixerSig(s) !== savedSigByCollector[collector.slug]
+      || String(s?.target_points ?? '') !== String(collector.target_points ?? '')
+  }
 
   function activeTab(slug) { return activeTabByCollector[slug] || 'chests' }
   function setTab(slug, tab) {
@@ -950,6 +962,15 @@ export default function ChestsPage() {
               )}
             </div>
           </div>}
+
+          {collector.role !== 'manager' && (
+            <ChestPresetBar slug={collector.slug} clan={collector.clan} cx={cx} list={fullPresets}
+              dirty={hasUnsavedAccounting(collector)} onListChange={refreshFullPresets}
+              onLoaded={async () => {
+                setPultRowsDirty(prev => ({ ...prev, [collector.slug]: false }))
+                await refresh()
+              }} />
+          )}
 
           {/* Два способа настроить нормы — переключатель; «Игроки» и «История» — отдельные вкладки ниже (владелец 2026-10-23) */}
           <div className="mode-switch" role="tablist">

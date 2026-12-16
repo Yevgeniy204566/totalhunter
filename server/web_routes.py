@@ -28,7 +28,7 @@ from sqlalchemy import select, update, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from models import (AncientEditor, AncientInviteCode, BlackSeaSale, ChestCollector, ChestManager, CrashReport,
+from models import (AncientEditor, AncientInviteCode, BlackSeaSale, ChestCollector, ChestManager, ChestSharedPreset, CrashReport,
                     Feedback, Hunt, HwidHistory, LinkCode, Order, Transaction, User)
 from tg_channel import send_security_alert
 from schemas import ChestLinksPayload, GameNickPayload
@@ -494,7 +494,7 @@ REFERRAL_REWARD  = 50
 MERGE_USER_FKS = {
     "hunts.user_id", "transactions.user_id", "hwid_history.user_id", "feedback.user_id", "orders.user_id",
     "blacksea_sales.user_id", "chest_collectors.user_id", "chest_managers.user_id", "ancient_editors.user_id",
-    "ancient_invite_codes.used_by_user_id", "users.invited_by_id",
+    "ancient_invite_codes.used_by_user_id", "users.invited_by_id", "chest_shared_presets.user_id",
 }
 
 
@@ -516,7 +516,7 @@ async def _absorb_bot_rows(db: AsyncSession, bot_user: User, web_user: User) -> 
         # один и тот же клан у обоих аккаунтов: какой ростер оставить, решает человек. Разные кланы переносятся.
         raise _link_error(409, "roster_conflict", "Both accounts have a roster of the same clan — contact support")
 
-    for model in (HwidHistory, Feedback, Order, BlackSeaSale, ChestCollector):
+    for model in (HwidHistory, Feedback, Order, BlackSeaSale, ChestCollector, ChestSharedPreset):
         await db.execute(update(model).where(model.user_id == b).values(user_id=w))
     await db.execute(update(User).where(User.invited_by_id == b).values(invited_by_id=w))
     await db.execute(update(AncientInviteCode).where(AncientInviteCode.used_by_user_id == b)
